@@ -233,14 +233,14 @@ function effectiveUrl(data) {
   return data.url;
 }
 
-async function existingImages(names, folder) {
+async function existingImages(names, dir) {
   if (!names.length) return new Set();
   try {
     if (!(await ensureOffscreen())) return new Set();
     const res = await chrome.runtime.sendMessage({
       target: "offscreen",
       type: "EXISTS",
-      dir: (folder ? folder + "/" : "") + "images",
+      dir: dir,
       names,
     });
     return new Set(res && res.ok ? res.have : []);
@@ -250,9 +250,8 @@ async function existingImages(names, folder) {
 }
 
 // 先把「資料夾裡已經有的圖」排除，只處理缺的——重剪同一頁時不再重讀、重存一遍。
-async function collectImageFiles(tabId, refs, cfg) {
-  const folder = String(cfg.folder || "").replace(/\\/g, "/").split("/").filter((s) => s && s !== "." && s !== "..").join("/");
-  const have = await existingImages(refs.map((r) => r.name), folder);
+async function collectImageFiles(tabId, refs, cfg, dir) {
+  const have = await existingImages(refs.map((r) => r.name), dir);
   const missing = refs.filter((r) => !have.has(r.name));
   const skipped = refs.length - missing.length;
   if (!missing.length) return { files: [], skipped: skipped };
@@ -287,11 +286,11 @@ function bodyOf(md) {
   return m ? md.slice(m[0].length) : md;
 }
 
-async function writeImages(images, folder) {
+async function writeImages(images, dir) {
   if (!images || !images.length) return 0;
   if (!(await ensureOffscreen())) return 0;
   const files = images.map((item) => ({
-    path: (folder ? folder + "/" : "") + "images/" + item.name,
+    path: (dir ? dir + "/" : "") + item.name,
     data: item.data,
   }));
   try {
@@ -311,52 +310,58 @@ async function clipIndex() {
   }
 }
 
-async function save(data, collected, imageInfo) {
-  const cfg = await settings();
-  const folder = String(cfg.folder || "").replace(/\\/g, "/").split("/").filter((s) => s && s !== "." && s !== "..").join("/");
-  const url = effectiveUrl(data);
+function normalizeFolder(value) {
+  return String(value || "").replace(/\\/g, "/").split("/").filter((s) => s && s !== "." && s !== "..").join("/");
+}
 
+// 先算出這份筆記會叫什麼，圖片才有自己的資料夾可以放（<筆記檔名不含 .md>/）
+async function resolveTarget(data, cfg) {
+  const folder = normalizeFolder(cfg.folder);
+  const url = effectiveUrl(data);
   let rel = "";
   if (cfg.overwrite) {
     const idx = await clipIndex();
     const hit = idx[url];
     if (hit && hit.folder === folder && hit.rel) rel = hit.rel;
   }
-  const newRel = (folder ? folder + "/" : "") + stamp() + "-" + slugify(data.title, data.url) + ".md";
   const reused = !!rel;
-  if (!rel) rel = newRel;
+  if (!rel) rel = (folder ? folder + "/" : "") + stamp() + "-" + slugify(data.title, data.url) + ".md";
+  return { url: url, folder: folder, rel: rel, reused: reused, dir: rel.replace(/\.md$/i, "") };
+}
 
+async function save(data, collected, imageInfo, dest) {
+  const cfg = await settings();
   const info = imageInfo || { files: [], skipped: 0 };
-  const saved = await writeImages(info.files, folder);
-  const md = toMarkdownFile({ ...data, url, savedImages: saved, skippedImages: info.skipped }, collected);
+  const saved = await writeImages(info.files, dest.dir);
+  const md = toMarkdownFile({ ...data, url: dest.url, savedImages: saved, skippedImages: info.skipped }, collected);
 
-  if (reused && rel) {
+  if (dest.reused) {
     // 同頁重剪：新的正文比舊的還少就保留舊檔，別把已經抓到的內容蓋掉
-    const old = await readExisting(rel);
+    const old = await readExisting(dest.rel);
     if (old && bodyOf(old).trim().length > bodyOf(md).trim().length) {
-      return { name: rel, chars: old.length, where: "folder", saved: saved, skipped: info.skipped, overwritten: true, kept: true };
+      return { name: dest.rel, chars: old.length, where: "folder", saved: saved, skipped: info.skipped, overwritten: true, kept: true };
     }
   }
 
-  const wrote = await writeToFolder(rel, md);
+  const wrote = await writeToFolder(dest.rel, md);
   if (wrote && wrote.ok) {
     if (cfg.overwrite) {
       const idx = await clipIndex();
-      idx[url] = { rel: rel, folder: folder };
+      idx[dest.url] = { rel: dest.rel, folder: dest.folder };
       try { await chrome.storage.local.set({ clipIndex: idx }); } catch (e) { /* 索引寫不進去只影響下次覆蓋 */ }
     }
-    return { name: rel, chars: md.length, where: "folder", saved, overwritten: reused };
+    return { name: dest.rel, chars: md.length, where: "folder", saved, overwritten: dest.reused };
   }
 
   const target = await makeDownloadUrl(md);
   const id = await chrome.downloads.download({
     url: target.url,
-    filename: rel,
+    filename: dest.rel,
     conflictAction: "uniquify",
     saveAs: true,
   });
   if (target.blob) pendingUrls.set(id, target);
-  return { name: rel, chars: md.length, where: "download", reason: wrote && wrote.error };
+  return { name: dest.rel, chars: md.length, where: "download", reason: wrote && wrote.error };
 }
 
 function badge(text, color) {
@@ -392,8 +397,9 @@ async function clip(tab) {
     const cfg = await settings();
     if (cfg.deep) badge("...", "#57534e");
     const { data, collected, refs } = await extractFrom(tab, cfg);
-    const imageInfo = cfg.saveImages && refs && refs.length ? await collectImageFiles(tabId, refs, cfg) : null;
-    const out = await save(data, collected, imageInfo);
+    const dest = await resolveTarget(data, cfg);
+    const imageInfo = cfg.saveImages && refs && refs.length ? await collectImageFiles(tabId, refs, cfg, dest.dir) : null;
+    const out = await save(data, collected, imageInfo, dest);
     badge("OK", "#059669");
     const where = out.where === "folder" ? "已寫入資料夾" : "已下載";
     const why = out.where === "folder" ? "" : out.reason === "no-folder" ? "（未設定資料夾）" : out.reason === "no-permission" ? "（資料夾授權失效，到設定按「重新授權」）" : out.reason ? "（" + out.reason + "）" : "";
