@@ -126,17 +126,33 @@ check("exclude 規則生效", !/廣告區塊/.test(exc.markdown) && /真正內�
   check("waitFor 逾時會收手", miss.waited === false && miss.ms < 1200, "ms=" + miss.ms);
 }
 {
-  const folds = Array.from({ length: 12 }, (_, i) =>
-    '<section class="gsec folded"><h3><span>分區' + i + '</span><small>' + i + ' 筆</small>' +
-    '<button type="button" class="gfold" aria-expanded="false" aria-label="收合或展開 分區' + i + '">+</button></h3></section>'
-  ).join("");
-  const w = load(wrap(folds + '<div class="qty"><button type="button">+</button><button type="button" aria-label="增加數量">+</button></div>'), "https://e.com/a");
-  w.eval('window.__qty = 0; document.querySelectorAll(".qty button").forEach((b) => b.addEventListener("click", () => { window.__qty += 1; }));' +
-    'document.querySelectorAll("button.gfold").forEach((b) => b.addEventListener("click", () => { b.setAttribute("aria-expanded", "true"); const row = document.createElement("div"); row.textContent = "分區內容"; b.closest("section").appendChild(row); }));');
-  await w.ClipperExpand.run({ maxMs: 4000 });
-  const openedFolds = w.document.querySelectorAll('button.gfold[aria-expanded="true"]').length;
-  check("只有符號的收合鈕也會點開", openedFolds === 12, "opened=" + openedFolds);
-  check("點開的區塊真的有內容", /分區內容/.test(w.document.body.textContent));
+  // 模擬 lmwiki：點一次就整段重繪（節點全部換新），收合的區塊沒有列、展開後才有
+  const w = load(wrap('<div id="list"></div><div class="qty"><button type="button">+</button><button type="button" aria-label="增加數量">+</button></div>'), "https://e.com/a");
+  w.eval(`window.__clicks = 0; window.__qty = 0; window.__folded = {};
+for (let i = 0; i < 12; i += 1) window.__folded["k" + i] = true;
+window.render = () => {
+  document.getElementById("list").innerHTML = Object.keys(window.__folded).map((k, i) => {
+    const folded = window.__folded[k];
+    const rows = folded ? "" : '<div class="row">分區內容</div>';
+    return '<section class="gsec' + (folded ? " folded" : "") + '"><h3 data-lfold="' + k + '" data-open="' + (!folded) + '" title="點一下收合或展開">' +
+      "<span>分區" + i + "</span><small>3 筆</small>" +
+      '<button type="button" class="gfold" aria-expanded="' + (!folded) + '" aria-label="收合或展開 分區' + i + '">' + (folded ? "+" : "−") + "</button></h3>" + rows + "</section>";
+  }).join("");
+};
+document.querySelectorAll(".qty button").forEach((b) => b.addEventListener("click", () => { window.__qty += 1; }));
+document.addEventListener("click", (e) => {
+  const h = e.target.closest("[data-lfold]");
+  if (!h) return;
+  window.__clicks += 1;
+  window.__folded[h.dataset.lfold] = !window.__folded[h.dataset.lfold];
+  window.render();
+});
+window.render();`);
+  await w.ClipperExpand.run({ maxMs: 8000 });
+  const openCount = w.document.querySelectorAll('section.gsec:not(.folded)').length;
+  check("符號收合鈕會點開（站方每次重繪）", openCount === 12, "open=" + openCount);
+  check("不會把已展開的再點回去", w.__clicks === 12, "clicks=" + w.__clicks);
+  check("展開後內容留在頁面上", (w.document.querySelectorAll(".row").length === 12));
   check("數量加減鈕不會被誤點", w.__qty === 0, "qty=" + w.__qty);
 }
 

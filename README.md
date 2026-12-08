@@ -28,7 +28,7 @@
 
 按下存檔後先展開頁面再抽：
 
-1. 先打開頁面上所有 `<details>`（例如 lmwiki 的 182 個抽卡池）、文字含「更多／展開／read more」的按鈕，以及只有一個 `＋`／`▸` 的收合鈕——那種鈕看 `aria-expanded`、`aria-label`／`title`、或是否長在標題列，數量加減與購買鈕會被排除；每次展開後重掃一遍（站方重繪會換掉節點），最多六輪
+1. 先打開頁面上所有 `<details>`（例如 lmwiki 的 182 個抽卡池）、文字含「更多／展開／read more」的按鈕，以及只有一個 `＋`／`▸` 的收合鈕——那種鈕看 `aria-expanded`、`aria-label`／`title`、或是否長在標題列，數量加減與購買鈕會被排除。站方常在 click 後整段重繪，所以每點一次就重掃：已經 `aria-expanded`／`data-open` 為 true 的不再點，有 `data-lfold` 這類站方鍵的也按鍵去重，避免把剛打開的又關回去
 2. 等每個展開的區塊都真的有內容（不是只看節點數有沒有變）
 3. 只有在沒展開到東西時才滾：每步 0.85 個視窗高、180ms，高度連續 4 次沒變就停，短頁至少等 4 秒
 4. 回到原本位置，交給 Readability 抽正文
@@ -145,7 +145,7 @@ clipper/
 │  ├─ popup.html/js          存檔按鈕、資料夾狀態、深度收集開關
 │  ├─ icons/
 │  └─ vendor/                readability 0.6.0、turndown 7.2.5
-├─ dist/clipper-0.16.1.zip   商店上傳用封裝
+├─ dist/clipper-0.16.2.zip   商店上傳用封裝
 ├─ _test/                    jsdom 離線驗證
 └─ LICENSE
 ```
@@ -168,7 +168,7 @@ byline: ""
 published: ""
 lang: "zh-Hant"
 chars: 491891
-clipper: "0.16.1"
+clipper: "0.16.2"
 mode: "whole-page"
 images: "text"
 stats: "nodes=184203 body=452118"

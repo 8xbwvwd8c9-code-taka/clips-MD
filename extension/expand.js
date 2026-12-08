@@ -39,32 +39,57 @@
     return el.hasAttribute("aria-expanded") || !!el.closest("h1,h2,h3,h4") || !!label;
   }
 
-  async function openAllFolds() {
+  // 已經展開的收合鈕再點一次會收起來；站方重繪會換掉節點，WeakSet 擋不住，所以看狀態。
+  function looksOpen(el) {
+    if (el.getAttribute("aria-expanded") === "true") return true;
+    const host = el.closest("[data-open]");
+    return !!host && host.getAttribute("data-open") === "true";
+  }
+
+  // 重繪後節點是新的，靠站方自己的鍵（data-lfold 等）認同一顆鈕；沒有穩定鍵就只靠元素本身。
+  function foldKey(el) {
+    const host = el.closest("[data-lfold],[data-gfold]");
+    const named = (host && (host.getAttribute("data-lfold") || host.getAttribute("data-gfold"))) || el.id;
+    return named ? String(named).trim().slice(0, 120) : "";
+  }
+
+  async function openAllFolds(deadline) {
     const clicked = new WeakSet();
+    const doneKeys = new Set();
     let opened = 0;
 
-    for (let pass = 0; pass < 6; pass += 1) {
-      const closed = Array.prototype.slice.call(document.querySelectorAll("details:not([open])"));
+    for (const el of Array.prototype.slice.call(document.querySelectorAll("details:not([open])"))) {
+      try { el.open = true; opened += 1; } catch (e) { /* 略過 */ }
+      if (opened >= 600) return opened;
+    }
+
+    let idle = 0;
+    while (idle < 2 && opened < 600 && Date.now() < deadline) {
       const buttons = Array.prototype.slice.call(
         document.querySelectorAll("summary, button, [role='button'], [aria-expanded='false']"),
       );
-      if (!closed.length && !buttons.length) break;
-
-      let acted = 0;
-      for (const el of closed) {
-        try { el.open = true; opened += 1; acted += 1; } catch (e) { /* 略過 */ }
-      }
-      for (const el of buttons) {
-        if (opened >= 600) break;
+      const picked = [];
+      for (let index = 0; index < buttons.length && picked.length < 200; index += 1) {
+        const el = buttons[index];
         if (clicked.has(el)) continue;
         if (el.closest("details[open] > summary")) continue;
-        if (!isFoldToggle(el)) continue;
-        clicked.add(el);
-        try { el.click(); opened += 1; acted += 1; } catch (e) { /* 略過 */ }
+        if (!isFoldToggle(el) || looksOpen(el)) continue;
+        const key = foldKey(el);
+        if (key && doneKeys.has(key)) continue;
+        picked.push([el, key]);
       }
+      if (!picked.length) break;
 
-      if (!acted) break;
-      await sleep(300);
+      let acted = 0;
+      for (const [el, key] of picked) {
+        if (!el.isConnected) break; // 站方重繪過了，剩下的下一輪重掃
+        clicked.add(el);
+        if (key) doneKeys.add(key);
+        try { el.click(); opened += 1; acted += 1; } catch (e) { /* 略過 */ }
+        if (opened >= 600) break;
+      }
+      idle = acted ? 0 : idle + 1;
+      await sleep(220);
     }
 
     return opened;
@@ -196,7 +221,7 @@
         await runActions(opts.actions, waitDeadline, ui);
       }
       const grewByActions = nodeCount() - startNodes;
-      opened = await openAllFolds();
+      opened = await openAllFolds(deadline);
       if (opened) {
         ui.set("展開 " + opened + " 個區塊，等內容…");
         grew = await waitForGrowth(deadline, ui, opened);
