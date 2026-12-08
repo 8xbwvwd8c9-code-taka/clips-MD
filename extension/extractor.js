@@ -345,6 +345,51 @@
     return normalize(out.join("\n"));
   }
 
+  const IMG_MAX = 400;
+  const IMG_MAX_LEN = 560000; // base64 長度上限，約 400KB 原始檔
+
+  function imageName(src, used) {
+    let base = "image";
+    try {
+      const u = new URL(src, (typeof location !== "undefined" && location.href) || "https://example.com/");
+      base = decodeURIComponent((u.pathname.split("/").filter(Boolean).pop() || "image").replace(/\.[a-z0-9]+$/i, ""));
+    } catch (e) { /* 用預設名 */ }
+    base = String(base).normalize("NFKC").replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "image";
+    let name = base + ".png";
+    let n = 2;
+    while (used.has(name)) { name = base + "-" + n + ".png"; n += 1; }
+    used.add(name);
+    return name;
+  }
+
+  // 只收「瀏覽器已經解碼好」的圖：畫進 canvas 再輸出，完全不對站方發出請求。
+  // 沒載入完的（多半是 lazy）直接跳過，寧可少收也不製造流量。
+  function collectImages() {
+    const used = new Set();
+    const seen = new Set();
+    const out = [];
+    for (const img of document.querySelectorAll("img")) {
+      if (out.length >= IMG_MAX) break;
+      const src = img.currentSrc || img.src;
+      if (!src || seen.has(src) || JUNK_IMAGE.test(src)) continue;
+      if (!img.complete || !img.naturalWidth || img.naturalWidth < 8 || img.naturalHeight < 8) continue;
+      seen.add(src);
+      let data = "";
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+        ctx.drawImage(img, 0, 0);
+        data = canvas.toDataURL("image/png");
+      } catch (e) { continue; } // 跨網域會污染畫布，跳過
+      if (!data.startsWith("data:image/png;base64,") || data.length > IMG_MAX_LEN) continue;
+      out.push({ name: imageName(src, used), data: data.slice(22) });
+    }
+    return out;
+  }
+
   function readMeta(doc) {
     const pick = (sel, attr) => {
       const el = doc.querySelector(sel);
@@ -484,5 +529,5 @@
     };
   }
 
-  global.Clipper = { extract: extract };
+  global.Clipper = { extract: extract, collectImages: collectImages, imageName: imageName };
 })(typeof window !== "undefined" ? window : globalThis);

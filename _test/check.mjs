@@ -164,7 +164,49 @@ window.render();`);
   check("數量加減鈕不會被誤點", w.__qty === 0, "qty=" + w.__qty);
 }
 
-// 11. 決定性
+{
+  // 分區要先全部開完，才輪到「顯示更多」——否則一個大分區會把時間吃光
+  const w = load(wrap('<div id="list"></div>'), "https://e.com/a");
+  w.eval(`window.__order = []; window.__rows = [0,0,0]; window.__open = [false,false,false];
+window.render = () => {
+  document.getElementById("list").innerHTML = [0,1,2].map((i) => {
+    const open = window.__open[i];
+    const rows = open ? Array.from({ length: window.__rows[i] }, (_, k) => '<div class="r">列' + i + "-" + k + "</div>").join("") : "";
+    const more = open ? '<button type="button" class="more" data-i="' + i + '">顯示更多（再 3 筆）</button>' : "";
+    return '<section class="gsec' + (open ? "" : " folded") + '"><h3 data-lfold="s' + i + '" data-open="' + open + '"><span>分區' + i +
+      '</span><button type="button" class="gfold" aria-expanded="' + open + '">' + (open ? "−" : "+") + "</button></h3>" + rows + more + "</section>";
+  }).join("");
+};
+document.addEventListener("click", (e) => {
+  const f = e.target.closest("button.gfold");
+  if (f) { const i = +f.closest("[data-lfold]").dataset.lfold.slice(1); window.__order.push("fold"); window.__open[i] = !window.__open[i]; window.render(); return; }
+  const m = e.target.closest("button.more");
+  if (m) { const i = +m.dataset.i; window.__order.push("more"); window.__rows[i] += 3; window.render(); }
+});
+window.render();`);
+  await w.ClipperExpand.run({ maxMs: 3000 });
+  const order = w.__order;
+  const firstMore = order.indexOf("more");
+  const lastFold = order.lastIndexOf("fold");
+  check("先開完分區才載入更多", firstMore === -1 || firstMore > lastFold, JSON.stringify(order.slice(0, 8)));
+  check("顯示更多有被點", order.filter((k) => k === "more").length >= 3, "more=" + order.filter((k) => k === "more").length);
+  check("分區全部開啟", w.document.querySelectorAll("section.gsec:not(.folded)").length === 3);
+}
+
+// 11. 圖片
+{
+  const w = load(wrap("<p>圖</p>"), "https://e.com/a");
+  const used = new Set();
+  const a = w.Clipper.imageName("https://x/icons/iron_boots.png?v=1", used);
+  const b = w.Clipper.imageName("https://x/icons/iron_boots.png?v=2", used);
+  const c = w.Clipper.imageName("https://x/a/b/怪 名.webp", used);
+  check("圖片檔名去重", a === "iron_boots.png" && b === "iron_boots-2.png", a + " / " + b);
+  check("圖片檔名清掉空白", c === "怪-名.png", c);
+  const list = w.Clipper.collectImages();
+  check("沒有 canvas 時收圖不炸", Array.isArray(list) && list.length === 0);
+}
+
+// 12. 決定性
 const a1 = extract(wrap("<h2>標題</h2><p>內容</p>"), "https://e.com/a").markdown;
 const a2 = extract(wrap("<h2>標題</h2><p>內容</p>"), "https://e.com/a").markdown;
 check("同一份輸入輸出穩定", a1 === a2);

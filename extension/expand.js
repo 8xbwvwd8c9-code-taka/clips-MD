@@ -26,17 +26,22 @@
   const FOLD_SYMBOL = /^[+＋▴▸▹▾▿▼▶►›»…⋯]{1,2}$/;
   const NOT_A_FOLD = /(數量|加購|加入|購買|結帳|付款|下單|刪除|移除|送出|提交)/;
 
-  // 站方的收合鈕常只有一個「＋」或「▸」，文字比對抓不到；
-  // 這類符號鈕要同時看 aria-expanded、標題或所在標題列，才不會誤點數量加減。
-  function isFoldToggle(el) {
-    if (el.disabled || el.closest("form")) return false;
+  // 兩種按鈕要分開處理：分區收合鈕（fold）先全部點開，載入更多（more）最後才點，
+  // 不然一個 14,000 筆的分區會把時間吃光，下面的分區永遠輪不到。
+  // 站方收合鈕常只有一個「＋」或「▸」，文字比對抓不到，所以再看 aria-expanded 與所在標題列。
+  function foldKind(el) {
+    if (el.disabled || el.closest("form")) return "";
+    if (el.nodeName === "INPUT" || el.nodeName === "SELECT" || el.nodeName === "TEXTAREA") return "";
+    if (el.hasAttribute("aria-haspopup")) return ""; // 選單按鈕，不是內容收合
     const text = (el.textContent || "").trim();
     const label = ((el.getAttribute("aria-label") || "") + " " + (el.getAttribute("title") || "")).trim();
-    if (NOT_A_FOLD.test(text) || NOT_A_FOLD.test(label)) return false;
-    if (text && text.length <= 30 && MORE_TEXT.test(text)) return true;
-    if (label && FOLD_LABEL.test(label)) return true;
-    if (!FOLD_SYMBOL.test(text)) return false;
-    return el.hasAttribute("aria-expanded") || !!el.closest("h1,h2,h3,h4") || !!label;
+    if (NOT_A_FOLD.test(text) || NOT_A_FOLD.test(label)) return "";
+    if (el.hasAttribute("aria-expanded") || el.closest("[data-lfold],[data-gfold],[data-open]")) return "fold";
+    if (text && text.length <= 30 && MORE_TEXT.test(text)) return "more";
+    if (label && FOLD_LABEL.test(label)) return "fold";
+    if (!FOLD_SYMBOL.test(text)) return "";
+    // 只有符號的鈕要有「這是收合控件」的旁證，否則會誤點數量加減那種 +
+    return el.hasAttribute("aria-expanded") || !!el.closest("h1,h2,h3,h4") || !!label ? "fold" : "";
   }
 
   // 已經展開的收合鈕再點一次會收起來；站方重繪會換掉節點，WeakSet 擋不住，所以看狀態。
@@ -54,8 +59,6 @@
   }
 
   async function openAllFolds(deadline) {
-    const clicked = new WeakSet();
-    const doneKeys = new Set();
     let opened = 0;
 
     for (const el of Array.prototype.slice.call(document.querySelectorAll("details:not([open])"))) {
@@ -63,36 +66,58 @@
       if (opened >= 600) return opened;
     }
 
+    const tried = new Map();
     let idle = 0;
-    while (idle < 2 && opened < 600 && Date.now() < deadline) {
-      const buttons = Array.prototype.slice.call(
-        document.querySelectorAll("summary, button, [role='button'], [aria-expanded='false']"),
-      );
-      const picked = [];
-      for (let index = 0; index < buttons.length && picked.length < 200; index += 1) {
-        const el = buttons[index];
-        if (clicked.has(el)) continue;
+    while (idle < 3 && opened < 600 && Date.now() < deadline) {
+      const toggles = [];
+      for (const el of document.querySelectorAll("summary, button, [role='button'], [aria-expanded='false']")) {
         if (el.closest("details[open] > summary")) continue;
-        if (!isFoldToggle(el) || looksOpen(el)) continue;
-        const key = foldKey(el);
-        if (key && doneKeys.has(key)) continue;
-        picked.push([el, key]);
+        if (foldKind(el) !== "fold" || looksOpen(el)) continue;
+        toggles.push(el);
       }
-      if (!picked.length) break;
+      if (!toggles.length) break;
 
       let acted = 0;
-      for (const [el, key] of picked) {
+      for (let index = 0; index < toggles.length; index += 1) {
+        const el = toggles[index];
         if (!el.isConnected) break; // 站方重繪過了，剩下的下一輪重掃
-        clicked.add(el);
-        if (key) doneKeys.add(key);
+        const key = foldKey(el) || el.getAttribute("aria-label") || "i:" + index;
+        if ((tried.get(key) || 0) >= 3) continue;
+        tried.set(key, (tried.get(key) || 0) + 1);
         try { el.click(); opened += 1; acted += 1; } catch (e) { /* 略過 */ }
+        await sleep(60);
+        if (!el.isConnected) break; // 站方重繪了：這批作廢，下一輪重掃
         if (opened >= 600) break;
       }
       idle = acted ? 0 : idle + 1;
-      await sleep(220);
+      await sleep(150);
     }
 
     return opened;
+  }
+
+  // 分區都開完才輪到「顯示更多（再 N 筆）」；每次點完等站方補內容，直到沒有按鈕或時間用完。
+  async function clickLoadMore(deadline, ui) {
+    let loaded = 0;
+    let idle = 0;
+    while (idle < 2 && loaded < 400 && Date.now() < deadline) {
+      const buttons = [];
+      for (const el of document.querySelectorAll("button, [role='button'], a")) {
+        if (foldKind(el) === "more") buttons.push(el);
+      }
+      if (!buttons.length) break;
+
+      let acted = 0;
+      for (const el of buttons) {
+        if (!el.isConnected) break;
+        if (Date.now() >= deadline || loaded >= 400) break;
+        try { el.click(); loaded += 1; acted += 1; } catch (e) { /* 略過 */ }
+      }
+      idle = acted ? 0 : idle + 1;
+      ui.set("載入更多… " + loaded + " 次");
+      await sleep(250);
+    }
+    return loaded;
   }
 
   async function scrollPass(deadline, minMs, ui, label) {
@@ -208,6 +233,7 @@
     const t0 = Date.now();
     let steps = 0;
     let opened = 0;
+    let loaded = 0;
     let grew = 0;
 
     let waited = false;
@@ -226,6 +252,8 @@
         ui.set("展開 " + opened + " 個區塊，等內容…");
         grew = await waitForGrowth(deadline, ui, opened);
       }
+      loaded = await clickLoadMore(deadline, ui);
+      if (loaded) grew += await waitForGrowth(deadline, ui, 1);
       if (!grewByActions && (!opened || grew < 5000)) {
         steps += await scrollPass(deadline, 0, ui, "收集整頁中…");
       }
@@ -234,7 +262,7 @@
       ui.close();
     }
 
-    return { ms: Date.now() - t0, steps: steps, opened: opened, grew: grew, waited: waited, height: document.documentElement.scrollHeight };
+    return { ms: Date.now() - t0, steps: steps, opened: opened, loaded: loaded, grew: grew, waited: waited, height: document.documentElement.scrollHeight };
   }
 
   global.ClipperExpand = { run: run };

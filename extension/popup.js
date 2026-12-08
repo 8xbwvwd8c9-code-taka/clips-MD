@@ -3,6 +3,8 @@ const btn = document.getElementById("clip");
 const deepEl = document.getElementById("deep");
 const linksEl = document.getElementById("links");
 const imagesEl = document.getElementById("images");
+const budgetEl = document.getElementById("budget");
+const saveImagesEl = document.getElementById("saveImages");
 const folderEl = document.getElementById("folder");
 
 document.getElementById("ver").textContent = "v" + chrome.runtime.getManifest().version;
@@ -12,6 +14,8 @@ chrome.runtime.sendMessage({ type: "GET_SETTINGS" }, (res) => {
   deepEl.checked = res.settings.deep !== false;
   linksEl.value = res.settings.links || "none";
   imagesEl.value = res.settings.images || "text";
+  budgetEl.value = String(res.settings.budget || 20000);
+  saveImagesEl.checked = !!res.settings.saveImages;
 });
 
 idbGet("outDir").then((dir) => {
@@ -30,6 +34,14 @@ imagesEl.addEventListener("change", () => {
   chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { images: imagesEl.value } });
 });
 
+budgetEl.addEventListener("change", () => {
+  chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { budget: Number(budgetEl.value) || 20000 } });
+});
+
+saveImagesEl.addEventListener("change", () => {
+  chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { saveImages: saveImagesEl.checked } });
+});
+
 btn.onclick = () => {
   btn.disabled = true;
   outEl.textContent = "擷取中…";
@@ -37,7 +49,7 @@ btn.onclick = () => {
     btn.disabled = false;
     if (res && res.ok) {
       const why = res.where === "folder" ? "" : res.reason === "no-folder" ? "（未設定資料夾）" : res.reason === "no-permission" ? "（授權失效，到設定重新授權）" : res.reason ? "（" + res.reason + "）" : "";
-      outEl.textContent = (res.where === "folder" ? "寫入資料夾：" : "已下載" + why + "：") + res.name + "\n" + res.chars + " 字" + (res.collected ? " · 收集 " + res.collected : "");
+      outEl.textContent = (res.where === "folder" ? "寫入資料夾：" : "已下載" + why + "：") + res.name + "\n" + res.chars + " 字" + (res.collected ? " · 收集 " + res.collected : "") + (res.saved ? " · 圖 " + res.saved + " 張" : "");
     } else {
       outEl.textContent = (res && res.error) || "失敗";
     }

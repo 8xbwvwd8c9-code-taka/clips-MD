@@ -1,7 +1,7 @@
 "use strict";
 
 const INJECT = ["expand.js", "vendor/readability.js", "vendor/turndown.js", "extractor.js"];
-const DEFAULTS = { folder: "", deep: true, links: "none", images: "text", ban: [], rules: {} };
+const DEFAULTS = { folder: "", deep: true, links: "none", images: "text", ban: [], budget: 20000, saveImages: false, rules: {} };
 const VERSION = chrome.runtime.getManifest().version;
 
 const pendingUrls = new Map();
@@ -49,6 +49,7 @@ function toMarkdownFile(data, collected) {
     "images: " + q(meta.images),
     "stats: " + q("nodes=" + (meta.nodes || 0) + " body=" + (meta.bodyChars || 0)),
     collected ? "collected: " + q(collected) : null,
+    data.savedImages ? "images_saved: " + data.savedImages : null,
     "---",
     "",
   ].filter((line) => line !== null).join("\n");
@@ -138,17 +139,23 @@ async function extractFrom(tab, cfg) {
   await chrome.scripting.executeScript({ target: { tabId }, files: INJECT });
   const [res] = await chrome.scripting.executeScript({
     target: { tabId },
-    args: [!!cfg.deep, cfg.links || "none", siteRules, cfg.images || "text", cfg.ban || []],
-    func: async (deepCollect, linkPolicy, rules, imagePolicy, ban) => {
+    args: [!!cfg.deep, cfg.links || "none", siteRules, cfg.images || "text", cfg.ban || [], Number(cfg.budget) || 20000, !!cfg.saveImages],
+    func: async (deepCollect, linkPolicy, rules, imagePolicy, ban, budget, wantImages) => {
       let collected = null;
       if (deepCollect && window.ClipperExpand) {
         try {
-          const info = await window.ClipperExpand.run({ maxMs: 20000, waitFor: rules && rules.waitFor, actions: rules && rules.actions });
-          collected = Math.round(info.ms / 100) / 10 + "s/" + info.steps + "步" + (info.opened ? "/" + info.opened + "展開" : "");
+          const info = await window.ClipperExpand.run({ maxMs: budget, waitFor: rules && rules.waitFor, actions: rules && rules.actions });
+          collected = Math.round(info.ms / 100) / 10 + "s/" + info.steps + "步"
+            + (info.opened ? "/" + info.opened + "展開" : "")
+            + (info.loaded ? "/" + info.loaded + "載入" : "");
         } catch (e) { collected = "failed"; }
       }
       const data = window.Clipper ? window.Clipper.extract(document, location.href, { links: linkPolicy, images: imagePolicy, ban: ban, rules: rules }) : null;
-      return { data, collected };
+      let images = [];
+      if (wantImages && window.Clipper && window.Clipper.collectImages) {
+        try { images = window.Clipper.collectImages(); } catch (e) { images = []; }
+      }
+      return { data, collected, images };
     },
   });
 
@@ -168,15 +175,31 @@ function effectiveUrl(data) {
   return data.url;
 }
 
-async function save(data, collected) {
+async function writeImages(images, folder) {
+  if (!images || !images.length) return 0;
+  if (!(await ensureOffscreen())) return 0;
+  const files = images.map((item) => ({
+    path: (folder ? folder + "/" : "") + "images/" + item.name,
+    data: item.data,
+  }));
+  try {
+    const res = await chrome.runtime.sendMessage({ target: "offscreen", type: "WRITE_BIN_BATCH", files });
+    return res && res.ok ? (res.written || 0) : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function save(data, collected, images) {
   const cfg = await settings();
-  const md = toMarkdownFile({ ...data, url: effectiveUrl(data) }, collected);
   const folder = String(cfg.folder || "").replace(/\\/g, "/").split("/").filter((s) => s && s !== "." && s !== "..").join("/");
+  const saved = await writeImages(images, folder);
+  const md = toMarkdownFile({ ...data, url: effectiveUrl(data), savedImages: saved }, collected);
   const base = stamp() + "-" + slugify(data.title, data.url) + ".md";
   const rel = folder ? folder + "/" + base : base;
 
   const wrote = await writeToFolder(rel, md);
-  if (wrote && wrote.ok) return { name: rel, chars: md.length, where: "folder" };
+  if (wrote && wrote.ok) return { name: rel, chars: md.length, where: "folder", saved };
 
   const target = await makeDownloadUrl(md);
   const id = await chrome.downloads.download({
@@ -221,12 +244,12 @@ async function clip(tab) {
   try {
     const cfg = await settings();
     if (cfg.deep) badge("...", "#57534e");
-    const { data, collected } = await extractFrom(tab, cfg);
-    const out = await save(data, collected);
+    const { data, collected, images } = await extractFrom(tab, cfg);
+    const out = await save(data, collected, images);
     badge("OK", "#059669");
     const where = out.where === "folder" ? "已寫入資料夾" : "已下載";
     const why = out.where === "folder" ? "" : out.reason === "no-folder" ? "（未設定資料夾）" : out.reason === "no-permission" ? "（資料夾授權失效，到設定按「重新授權」）" : out.reason ? "（" + out.reason + "）" : "";
-    pill(tabId, where + why + "：" + out.name + "\n" + out.chars + " 字" + (collected ? " · 收集 " + collected : ""), "ok");
+    pill(tabId, where + why + "：" + out.name + "\n" + out.chars + " 字" + (collected ? " · 收集 " + collected : "") + (out.saved ? " · 圖 " + out.saved + " 張" : ""), "ok");
     return { ok: true, ...out, collected };
   } catch (e) {
     const message = (e && e.message) || String(e);

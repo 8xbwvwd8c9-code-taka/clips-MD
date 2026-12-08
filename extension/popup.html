@@ -22,11 +22,19 @@
   <button id="clip" class="primary">存成 Markdown</button>
   <div id="out" class="out"></div>
   <div class="deep"><input id="deep" type="checkbox" /> <label for="deep">自動展開整頁（慢 1–10 秒，抓得全）</label></div>
+  <div class="deep"><input id="saveImages" type="checkbox" /> <label for="saveImages">同時存圖片（只存已載入的，不重新抓）</label></div>
   <div class="row"><label for="links">連結</label>
     <select id="links">
       <option value="none">只留文字</option>
       <option value="same-site">保留同站</option>
       <option value="all">全部保留</option>
+    </select>
+  </div>
+  <div class="row"><label for="budget">展開</label>
+    <select id="budget">
+      <option value="20000">標準 20 秒</option>
+      <option value="45000">完整 45 秒</option>
+      <option value="90000">徹底 90 秒</option>
     </select>
   </div>
   <div class="row"><label for="images">圖片</label>
