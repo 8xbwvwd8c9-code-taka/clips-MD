@@ -186,6 +186,15 @@ collected: "3.1s/22步/182展開"
 
 ## 測試
 
+第一次先裝相依套件（jsdom 等，只給 _test 用，擴充本身零依賴）：
+
+```powershell
+cd _test
+npm install
+```
+
+之後：
+
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1   # 全部檢查
 cd _test
