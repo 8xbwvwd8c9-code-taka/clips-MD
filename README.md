@@ -134,6 +134,8 @@ front matter 的 `images` 記錄這次用了哪一種，事後看得出 note 是
 
 同一件道具在不同列可能有不同編號、不同圖檔，**依名稱去重只收第一張**——不會為了九個編號存九張一樣的圖。
 
+重剪同一頁時，資料夾裡已經有的檔名直接跳過（先問資料夾再決定要不要讀）；真正要寫的圖分批送（一次 40 張）跟分批編碼（一次 150 張），避免一次把上千張 base64 塞進記憶體。
+
 同一個資料夾重剪時，**已經存在的圖直接跳過**（先問資料夾有哪些檔名，缺的才讀／才畫），彈窗會顯示「圖 N 張 · 略過 M 張」，front matter 記 `images_saved` 與 `images_skipped`。
 
 勾「用除錯器讀快取」則改走 CDP：`Page.getResourceTree` 找出這個分頁載入過的圖，`Page.getResourceContent` 直接拿原始位元組（webp 存 webp，不重編碼、不受跨網域限制）。一樣只拿已載入的；代價是 attach 期間 Chrome 會顯示「Clipper 已開始偵錯此瀏覽器」的橫幅，存完立刻 detach。沒載入過的圖，兩條路都拿不到。
@@ -150,7 +152,7 @@ front matter 的 `images` 記錄這次用了哪一種，事後看得出 note 是
 
 彈窗勾「同一頁覆蓋舊檔」（預設開）時，第二次剪同一個網址不會再新增一個帶時間戳的檔案，而是**覆蓋原本那一份**——檔名、路徑都不變，只更新內容與 front matter。
 
-做法是記一份 url → 檔名的索引在 `chrome.storage.local`（`clipIndex`）。索引對不上時（換過資料夾、檔案被刪、換瀏覽器）就照舊新增，不會去猜。
+做法有兩層：先查 `chrome.storage.local` 的 url → 檔名索引（`clipIndex`）；索引不在（換資料夾、清了擴充資料、寫入失敗）就**直接翻資料夾**，讀每個 `.md` 的前 900 bytes，找 front matter 裡同一個 `url` 的筆記。所以按幾次都還是同一份、同一包圖。
 
 覆蓋前會先讀舊檔比長度：**新抓的正文比舊的短就保留舊檔**（只跳過這次寫入，圖片照樣補），避免某次展開失敗把抓好的內容蓋成半份。
 
@@ -199,7 +201,7 @@ clipper/
 │  ├─ popup.html/js          存檔按鈕、資料夾狀態、深度收集開關
 │  ├─ icons/
 │  └─ vendor/                readability 0.6.0、turndown 7.2.5
-├─ dist/clipper-0.23.0.zip   商店上傳用封裝
+├─ dist/clipper-0.24.0.zip   商店上傳用封裝
 ├─ _test/                    jsdom 離線驗證
 └─ LICENSE
 ```
@@ -222,7 +224,7 @@ byline: ""
 published: ""
 lang: "zh-Hant"
 chars: 491891
-clipper: "0.23.0"
+clipper: "0.24.0"
 mode: "whole-page"
 images: "text"
 stats: "nodes=184203 body=452118"

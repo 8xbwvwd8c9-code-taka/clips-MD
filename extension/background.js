@@ -261,12 +261,17 @@ async function collectImageFiles(tabId, refs, cfg, dir) {
     return { files: files, skipped: refs.length - files.length };
   }
 
-  const [res] = await chrome.scripting.executeScript({
-    target: { tabId },
-    args: [missing.map((r) => r.url)],
-    func: (urls) => (window.Clipper && window.Clipper.encodeImages ? window.Clipper.encodeImages(urls) : []),
-  });
-  const byUrl = new Map(((res && res.result) || []).map((item) => [item.url, item.data]));
+  // 一批一批跟頁面要，別一次把幾百張 base64 拉回來
+  const byUrl = new Map();
+  const urls = missing.map((r) => r.url);
+  for (let i = 0; i < urls.length; i += 150) {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      args: [urls.slice(i, i + 150)],
+      func: (batch) => (window.Clipper && window.Clipper.encodeImages ? window.Clipper.encodeImages(batch) : []),
+    });
+    for (const item of (res && res.result) || []) byUrl.set(item.url, item.data);
+  }
   const files = missing.filter((r) => byUrl.has(r.url)).map((r) => ({ name: r.name, data: byUrl.get(r.url) }));
   return { files: files, skipped: refs.length - files.length };
 }
@@ -293,11 +298,27 @@ async function writeImages(images, dir) {
     path: (dir ? dir + "/" : "") + item.name,
     data: item.data,
   }));
+  // 一次送 40 張，別把上千張 base64 塞進同一個訊息（記憶體尖峰會很可觀）
+  let written = 0;
+  for (let i = 0; i < files.length; i += 40) {
+    try {
+      const res = await chrome.runtime.sendMessage({ target: "offscreen", type: "WRITE_BIN_BATCH", files: files.slice(i, i + 40) });
+      if (!res || !res.ok) break;
+      written += res.written || 0;
+    } catch (e) {
+      break;
+    }
+  }
+  return written;
+}
+
+async function findNoteByUrl(folder, url) {
   try {
-    const res = await chrome.runtime.sendMessage({ target: "offscreen", type: "WRITE_BIN_BATCH", files });
-    return res && res.ok ? (res.written || 0) : 0;
+    if (!(await ensureOffscreen())) return "";
+    const res = await chrome.runtime.sendMessage({ target: "offscreen", type: "FIND_NOTE", folder: folder, url: url });
+    return res && res.ok ? String(res.name || "") : "";
   } catch (e) {
-    return 0;
+    return "";
   }
 }
 
@@ -323,6 +344,11 @@ async function resolveTarget(data, cfg) {
     const idx = await clipIndex();
     const hit = idx[url];
     if (hit && hit.folder === folder && hit.rel) rel = hit.rel;
+    if (!rel) {
+      // 索引不一定還在（換資料夾、清資料、寫入失敗）——直接翻資料夾，找 front matter 裡同一個 url 的筆記
+      const found = await findNoteByUrl(folder, url);
+      if (found) rel = folder ? folder + "/" + found : found;
+    }
   }
   const reused = !!rel;
   if (!rel) rel = (folder ? folder + "/" : "") + stamp() + "-" + slugify(data.title, data.url) + ".md";

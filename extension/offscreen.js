@@ -19,6 +19,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "FIND_NOTE") {
+    (async () => {
+      try {
+        const dir = await idbGet("outDir");
+        if (!dir) { sendResponse({ ok: false, error: "no-folder" }); return; }
+        let target = dir;
+        for (const part of String(msg.folder || "").split("/").filter(Boolean)) {
+          try { target = await target.getDirectoryHandle(part); } catch (e) { sendResponse({ ok: true, name: "" }); return; }
+        }
+        const needle = 'url: "' + msg.url + '"';
+        let found = "";
+        try {
+          for await (const entry of target.values()) {
+            if (!entry || entry.kind !== "file" || !/\.md$/i.test(entry.name)) continue;
+            const file = await entry.getFile();
+            const head = await file.slice(0, 900).text();
+            if (head.indexOf(needle) !== -1) { found = entry.name; break; }
+          }
+        } catch (e) { /* 不支援列舉就回空的 */ }
+        sendResponse({ ok: true, name: found });
+      } catch (e) {
+        sendResponse({ ok: false, error: (e && e.message) || String(e) });
+      }
+    })();
+    return true;
+  }
+
   if (msg.type === "EXISTS") {
     (async () => {
       try {
