@@ -345,21 +345,40 @@
     return normalize(out.join("\n"));
   }
 
-  const IMG_MAX = 400;
+  const IMG_MAX = 800;
   const IMG_MAX_LEN = 560000; // base64 長度上限，約 400KB 原始檔
 
-  function imageName(src, used) {
-    let base = "image";
-    try {
-      const u = new URL(src, (typeof location !== "undefined" && location.href) || "https://example.com/");
-      base = decodeURIComponent((u.pathname.split("/").filter(Boolean).pop() || "image").replace(/\.[a-z0-9]+$/i, ""));
-    } catch (e) { /* 用預設名 */ }
-    base = String(base).normalize("NFKC").replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "image";
+  // 檔名吃「道具名稱」優先，網址只是後備：圖示本身看不出是哪件道具。
+  function imageName(source, used) {
+    const raw = String(source == null ? "" : source).trim();
+    let base = "";
+    if (/^https?:/i.test(raw)) {
+      try {
+        const u = new URL(raw, (typeof location !== "undefined" && location.href) || "https://example.com/");
+        base = decodeURIComponent((u.pathname.split("/").filter(Boolean).pop() || "").replace(/\.[a-z0-9]+$/i, ""));
+      } catch (e) { base = ""; }
+    } else {
+      base = raw;
+    }
+    base = base.normalize("NFKC").replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "image";
     let name = base + ".png";
     let n = 2;
     while (used.has(name)) { name = base + "-" + n + ".png"; n += 1; }
     used.add(name);
     return name;
+  }
+
+  // 一列一件道具時，圖的下一個兄弟節點就是名字、上一個是編號（例：201282 騎士團單手劍(刻印)）。
+  function imageLabel(img) {
+    const row = img.closest("a, li, tr, .row");
+    const nameEl = img.nextElementSibling;
+    const idEl = img.previousElementSibling;
+    const id = idEl && /^\d{1,12}$/.test((idEl.textContent || "").trim()) ? idEl.textContent.trim() : "";
+    let name = (nameEl && nameEl.textContent ? nameEl.textContent : "").trim();
+    if (!name || name.length > 80) name = row && row.textContent ? row.textContent : "";
+    name = String(name).replace(/\s+/g, " ").trim();
+    if (!name) return "";
+    return id && name.indexOf(id) !== 0 ? id + name : name;
   }
 
   // 只收「瀏覽器已經解碼好」的圖：畫進 canvas 再輸出，完全不對站方發出請求。
@@ -372,6 +391,7 @@
       if (out.length >= IMG_MAX) break;
       const src = img.currentSrc || img.src;
       if (!src || seen.has(src) || JUNK_IMAGE.test(src)) continue;
+      if (img.closest("header, nav, footer, .sidebar, .menu, .breadcrumb")) continue;
       if (!img.complete || !img.naturalWidth || img.naturalWidth < 8 || img.naturalHeight < 8) continue;
       seen.add(src);
       let data = "";
@@ -385,7 +405,7 @@
         data = canvas.toDataURL("image/png");
       } catch (e) { continue; } // 跨網域會污染畫布，跳過
       if (!data.startsWith("data:image/png;base64,") || data.length > IMG_MAX_LEN) continue;
-      out.push({ name: imageName(src, used), data: data.slice(22) });
+      out.push({ name: imageName(imageLabel(img) || src, used), data: data.slice(22) });
     }
     return out;
   }
@@ -529,5 +549,5 @@
     };
   }
 
-  global.Clipper = { extract: extract, collectImages: collectImages, imageName: imageName };
+  global.Clipper = { extract: extract, collectImages: collectImages, imageName: imageName, imageLabel: imageLabel };
 })(typeof window !== "undefined" ? window : globalThis);

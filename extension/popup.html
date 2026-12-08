@@ -22,7 +22,8 @@
   <button id="clip" class="primary">存成 Markdown</button>
   <div id="out" class="out"></div>
   <div class="deep"><input id="deep" type="checkbox" /> <label for="deep">自動展開整頁（慢 1–10 秒，抓得全）</label></div>
-  <div class="deep"><input id="saveImages" type="checkbox" /> <label for="saveImages">同時存圖片（只存已載入的，不重新抓）</label></div>
+  <div class="deep"><input id="saveImages" type="checkbox" /> <label for="saveImages">同時存圖片（自動走一遍頁面載入 lazy 圖）</label></div>
+  <div class="deep"><input id="overwrite" type="checkbox" /> <label for="overwrite">同一頁覆蓋舊檔（不新增）</label></div>
   <div class="row"><label for="links">連結</label>
     <select id="links">
       <option value="none">只留文字</option>

@@ -16,7 +16,7 @@ check.ps1    一鍵檢查
 powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 ```
 
-12 項，結尾印 `ALL PASS` 或 `FAILED: n`。它驗：語法、manifest 契約、無網路與動態執行、40 條行為斷言、封裝內容、README 版本同步。
+12 項，結尾印 `ALL PASS` 或 `FAILED: n`。它驗：語法、manifest 契約、無網路與動態執行、42 條行為斷言、封裝內容、README 版本同步。
 
 ## 不可違反的契約
 
@@ -36,7 +36,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 - 符號收合鈕（`＋`、`▸`）靠 `aria-expanded`、`aria-label`／`title` 或標題列判斷；只畫圖示、不帶任何屬性的站會漏點
 - `listRow` 規則看的是 class（row／lrow／item）加「兄弟超過 3 個」，可能把導覽列也拆成一行一項；內容不會掉，只是多換行
 - 「顯示更多」會一直點到時間用完，遇到上萬筆的分區會載入很久（20 秒上限大約幾千筆）；要更多就切 45／90 秒
-- 存圖片用 canvas 重新編碼成 PNG，畫質與原檔不同、體積可能變大；只收瀏覽器已解碼的圖，lazy 未載入的不會出現在 `images/`
+- 存圖片用 canvas 重新編碼成 PNG，畫質與原檔不同、體積可能變大；只收瀏覽器已解碼的圖，所以要先自動走一遍頁面讓 lazy 圖載入，走不到的就沒有
+- 覆蓋模式靠 `chrome.storage.local` 的 url → 檔名索引；換資料夾、檔案被外部刪掉、清掉擴充資料時會退回新增，不會猜
+- 存圖前的自動捲動會讓瀏覽器去載 lazy 圖（等同使用者自己捲），不是零請求
 - 51 萬字的頁面轉換約 1.8 秒，期間阻塞主執行緒
 - `expand.js` 點完收合鈕就重掃，靠 `aria-expanded`／`data-open` 判斷已展開、靠 `data-lfold` 這類站方鍵去重；兩者都沒有的站，重繪後可能重複點同一區塊
 
@@ -54,7 +56,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 | --- | --- |
 | `extractor.js` | `extract()` 的分支順序 `rules → readability → whole-page → text`；改動最容易讓某些站抽不到 |
 | `background.js` | 注入參數 `args: [deep, links, rules, images, ban]` 與 `func` 簽名必須一致；front matter 欄位 |
-| `expand.js` | 三段順序不能顛倒：分區展開 → 等內容 → 顯示更多；`waitFor` 到 30%、`actions` 到 60%，其餘留給展開與載入。收合鈕只點未展開的，重繪後靠狀態與站方鍵去重 |
+| `expand.js` | 三段順序不能顛倒：分區展開 → 等內容 → 顯示更多；分區展開只給 45% 預算、等內容到 60%，其餘留給載入。收合鈕只點未展開的，重繪後靠狀態與站方鍵去重 |
 | `manifest.json` | 權限若有增加，必須說明理由 |
 
 ## 驗證分級
@@ -65,4 +67,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 
 ## 版本
 
-0.17.0，封裝 `dist/clipper-0.17.0.zip`。
+0.18.0，封裝 `dist/clipper-0.18.0.zip`。

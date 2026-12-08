@@ -206,6 +206,15 @@ window.render();`);
   check("沒有 canvas 時收圖不炸", Array.isArray(list) && list.length === 0);
 }
 
+{
+  const w = load(wrap('<a class="row" href="#item/1"><span class="id">201282</span>' +
+    '<img src="https://e.com/icons/x.png" alt=""><span>騎士團單手劍(刻印)</span><span class="muted">材料 4 種</span></a>'), "https://e.com/a");
+  const label = w.Clipper.imageLabel(w.document.querySelector("img"));
+  check("圖片名稱取道具列", label.indexOf("201282") === 0 && /騎士團單手劍/.test(label), label);
+  const named = w.Clipper.imageName(label, new Set());
+  check("道具名稱可當檔名", /^201282騎士團單手劍/.test(named) && named.endsWith(".png"), named);
+}
+
 // 12. 決定性
 const a1 = extract(wrap("<h2>標題</h2><p>內容</p>"), "https://e.com/a").markdown;
 const a2 = extract(wrap("<h2>標題</h2><p>內容</p>"), "https://e.com/a").markdown;

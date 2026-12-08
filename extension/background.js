@@ -1,7 +1,7 @@
 "use strict";
 
 const INJECT = ["expand.js", "vendor/readability.js", "vendor/turndown.js", "extractor.js"];
-const DEFAULTS = { folder: "", deep: true, links: "none", images: "text", ban: [], budget: 20000, saveImages: false, rules: {} };
+const DEFAULTS = { folder: "", deep: true, links: "none", images: "text", ban: [], budget: 20000, saveImages: false, overwrite: true, rules: {} };
 const VERSION = chrome.runtime.getManifest().version;
 
 const pendingUrls = new Map();
@@ -153,6 +153,13 @@ async function extractFrom(tab, cfg) {
       const data = window.Clipper ? window.Clipper.extract(document, location.href, { links: linkPolicy, images: imagePolicy, ban: ban, rules: rules }) : null;
       let images = [];
       if (wantImages && window.Clipper && window.Clipper.collectImages) {
+        // lazy 圖要進過視窗才有像素，先像人一樣走一遍（瀏覽器自己發的請求，不是我們另外抓）
+        try {
+          if (window.ClipperExpand && window.ClipperExpand.scrollThrough) {
+            await window.ClipperExpand.scrollThrough(Math.min(8000, Math.round(budget * 0.25)));
+          }
+          await new Promise((r) => setTimeout(r, 350));
+        } catch (e) { /* 走不動就照現有的圖收 */ }
         try { images = window.Clipper.collectImages(); } catch (e) { images = []; }
       }
       return { data, collected, images };
@@ -190,16 +197,42 @@ async function writeImages(images, folder) {
   }
 }
 
+async function clipIndex() {
+  try {
+    const data = await chrome.storage.local.get({ clipIndex: {} });
+    return data.clipIndex || {};
+  } catch (e) {
+    return {};
+  }
+}
+
 async function save(data, collected, images) {
   const cfg = await settings();
   const folder = String(cfg.folder || "").replace(/\\/g, "/").split("/").filter((s) => s && s !== "." && s !== "..").join("/");
+  const url = effectiveUrl(data);
+
+  let rel = "";
+  if (cfg.overwrite) {
+    const idx = await clipIndex();
+    const hit = idx[url];
+    if (hit && hit.folder === folder && hit.rel) rel = hit.rel;
+  }
+  const newRel = (folder ? folder + "/" : "") + stamp() + "-" + slugify(data.title, data.url) + ".md";
+  const reused = !!rel;
+  if (!rel) rel = newRel;
+
   const saved = await writeImages(images, folder);
-  const md = toMarkdownFile({ ...data, url: effectiveUrl(data), savedImages: saved }, collected);
-  const base = stamp() + "-" + slugify(data.title, data.url) + ".md";
-  const rel = folder ? folder + "/" + base : base;
+  const md = toMarkdownFile({ ...data, url, savedImages: saved }, collected);
 
   const wrote = await writeToFolder(rel, md);
-  if (wrote && wrote.ok) return { name: rel, chars: md.length, where: "folder", saved };
+  if (wrote && wrote.ok) {
+    if (cfg.overwrite) {
+      const idx = await clipIndex();
+      idx[url] = { rel: rel, folder: folder };
+      try { await chrome.storage.local.set({ clipIndex: idx }); } catch (e) { /* 索引寫不進去只影響下次覆蓋 */ }
+    }
+    return { name: rel, chars: md.length, where: "folder", saved, overwritten: reused };
+  }
 
   const target = await makeDownloadUrl(md);
   const id = await chrome.downloads.download({

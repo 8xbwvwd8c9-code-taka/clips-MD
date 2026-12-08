@@ -21,7 +21,7 @@
     return document.getElementsByTagName("*").length;
   }
 
-  const MORE_TEXT = /(更多|展開|顯示更多|查看更多|閱讀更多|read more|show more|load more|see more|view more|more replies|more comments)/i;
+  const MORE_TEXT = /(更多|展開|顯示更多|查看更多|閱讀更多|顯示全部|全部顯示|載入全部|read more|show more|load more|see more|view more|more replies|more comments)/i;
   const FOLD_LABEL = /(展開|收合|折疊|expand|collapse|toggle|show all|see all)/i;
   const FOLD_SYMBOL = /^[+＋▴▸▹▾▿▼▶►›»…⋯]{1,2}$/;
   const NOT_A_FOLD = /(數量|加購|加入|購買|結帳|付款|下單|刪除|移除|送出|提交)/;
@@ -100,22 +100,25 @@
   async function clickLoadMore(deadline, ui) {
     let loaded = 0;
     let idle = 0;
+    const clicked = new WeakSet();
     while (idle < 2 && loaded < 400 && Date.now() < deadline) {
+      const before = nodeCount();
       const buttons = [];
       for (const el of document.querySelectorAll("button, [role='button'], a")) {
-        if (foldKind(el) === "more") buttons.push(el);
+        if (el.isConnected && !clicked.has(el) && foldKind(el) === "more") buttons.push(el);
       }
       if (!buttons.length) break;
 
-      let acted = 0;
       for (const el of buttons) {
         if (!el.isConnected) break;
         if (Date.now() >= deadline || loaded >= 400) break;
-        try { el.click(); loaded += 1; acted += 1; } catch (e) { /* 略過 */ }
+        clicked.add(el);
+        try { el.click(); loaded += 1; } catch (e) { /* 略過 */ }
       }
-      idle = acted ? 0 : idle + 1;
-      ui.set("載入更多… " + loaded + " 次");
       await sleep(250);
+      // 點了卻沒有新節點＝這顆鈕本來就不會再長東西，別再空轉到時間用完
+      idle = nodeCount() > before ? 0 : idle + 1;
+      ui.set("載入更多… " + loaded + " 次");
     }
     return loaded;
   }
@@ -247,10 +250,14 @@
         await runActions(opts.actions, waitDeadline, ui);
       }
       const grewByActions = nodeCount() - startNodes;
-      opened = await openAllFolds(deadline);
+      // 預算分配：分區展開最多 45%，等內容到 60%，其餘全留給「顯示更多」——
+      // 分區展開很貴（每點一次站方就整段重繪），先把它關在時間盒裡才輪得到載入。
+      const foldDeadline = Math.min(deadline, t0 + Math.round(maxMs * 0.45));
+      const settleDeadline = Math.min(deadline, t0 + Math.round(maxMs * 0.6));
+      opened = await openAllFolds(foldDeadline);
       if (opened) {
         ui.set("展開 " + opened + " 個區塊，等內容…");
-        grew = await waitForGrowth(deadline, ui, opened);
+        grew = await waitForGrowth(settleDeadline, ui, opened);
       }
       loaded = await clickLoadMore(deadline, ui);
       if (loaded) grew += await waitForGrowth(deadline, ui, 1);
@@ -265,5 +272,23 @@
     return { ms: Date.now() - t0, steps: steps, opened: opened, loaded: loaded, grew: grew, waited: waited, height: document.documentElement.scrollHeight };
   }
 
-  global.ClipperExpand = { run: run };
+  // 存圖片前先走一遍：lazy 圖只有進到視窗才會被瀏覽器解碼，沒走過就沒有像素可收。
+  async function scrollThrough(maxMs) {
+    const end = Date.now() + (maxMs || 6000);
+    let y = 0;
+    let moved = 0;
+    while (Date.now() < end) {
+      const height = document.documentElement.scrollHeight;
+      const next = Math.min(y + Math.round(window.innerHeight * 0.9), Math.max(0, height - window.innerHeight));
+      if (next <= y) break;
+      y = next;
+      window.scrollTo({ top: y, left: 0, behavior: "instant" });
+      moved += 1;
+      await sleep(90);
+      if (y + window.innerHeight >= document.documentElement.scrollHeight - 4) break;
+    }
+    return moved;
+  }
+
+  global.ClipperExpand = { run: run, scrollThrough: scrollThrough };
 })(typeof window !== "undefined" ? window : globalThis);

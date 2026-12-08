@@ -5,6 +5,7 @@ const linksEl = document.getElementById("links");
 const imagesEl = document.getElementById("images");
 const budgetEl = document.getElementById("budget");
 const saveImagesEl = document.getElementById("saveImages");
+const overwriteEl = document.getElementById("overwrite");
 const folderEl = document.getElementById("folder");
 
 document.getElementById("ver").textContent = "v" + chrome.runtime.getManifest().version;
@@ -16,6 +17,7 @@ chrome.runtime.sendMessage({ type: "GET_SETTINGS" }, (res) => {
   imagesEl.value = res.settings.images || "text";
   budgetEl.value = String(res.settings.budget || 20000);
   saveImagesEl.checked = !!res.settings.saveImages;
+  overwriteEl.checked = res.settings.overwrite !== false;
 });
 
 idbGet("outDir").then((dir) => {
@@ -42,6 +44,10 @@ saveImagesEl.addEventListener("change", () => {
   chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { saveImages: saveImagesEl.checked } });
 });
 
+overwriteEl.addEventListener("change", () => {
+  chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { overwrite: overwriteEl.checked } });
+});
+
 btn.onclick = () => {
   btn.disabled = true;
   outEl.textContent = "擷取中…";
@@ -49,7 +55,7 @@ btn.onclick = () => {
     btn.disabled = false;
     if (res && res.ok) {
       const why = res.where === "folder" ? "" : res.reason === "no-folder" ? "（未設定資料夾）" : res.reason === "no-permission" ? "（授權失效，到設定重新授權）" : res.reason ? "（" + res.reason + "）" : "";
-      outEl.textContent = (res.where === "folder" ? "寫入資料夾：" : "已下載" + why + "：") + res.name + "\n" + res.chars + " 字" + (res.collected ? " · 收集 " + res.collected : "") + (res.saved ? " · 圖 " + res.saved + " 張" : "");
+      outEl.textContent = (res.where === "folder" ? (res.overwritten ? "已覆蓋：" : "寫入資料夾：") : "已下載" + why + "：") + res.name + "\n" + res.chars + " 字" + (res.collected ? " · 收集 " + res.collected : "") + (res.saved ? " · 圖 " + res.saved + " 張" : "");
     } else {
       outEl.textContent = (res && res.error) || "失敗";
     }
