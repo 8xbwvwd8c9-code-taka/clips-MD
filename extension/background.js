@@ -1,7 +1,7 @@
 "use strict";
 
 const INJECT = ["expand.js", "vendor/readability.js", "vendor/turndown.js", "extractor.js"];
-const DEFAULTS = { folder: "", deep: true, links: "none", images: "text", ban: [], saveImages: false, overwrite: true, useDebugger: false, rules: {} };
+const DEFAULTS = { folder: "", deep: true, links: "none", images: "text", ban: [], saveImages: false, overwrite: true, useDebugger: false, mergeDuplicates: true, rules: {} };
 const VERSION = chrome.runtime.getManifest().version;
 
 const pendingUrls = new Map();
@@ -46,6 +46,7 @@ function toMarkdownFile(data, collected) {
     "chars: " + body.length,
     "clipper: " + q(VERSION),
     "mode: " + q(meta.mode),
+    meta.merged ? "merged: " + meta.merged : null,
     "images: " + q(meta.images),
     "stats: " + q("nodes=" + (meta.nodes || 0) + " body=" + (meta.bodyChars || 0)),
     collected ? "collected: " + q(collected) : null,
@@ -190,8 +191,8 @@ async function extractFrom(tab, cfg) {
   await chrome.scripting.executeScript({ target: { tabId }, files: INJECT });
   const [res] = await chrome.scripting.executeScript({
     target: { tabId },
-    args: [!!cfg.deep, cfg.links || "none", siteRules, cfg.images || "text", cfg.ban || [], !!cfg.saveImages, !!cfg.useDebugger],
-    func: async (deepCollect, linkPolicy, rules, imagePolicy, ban, wantImages, debugImages) => {
+    args: [!!cfg.deep, cfg.links || "none", siteRules, cfg.images || "text", cfg.ban || [], !!cfg.saveImages, !!cfg.useDebugger, cfg.mergeDuplicates !== false],
+    func: async (deepCollect, linkPolicy, rules, imagePolicy, ban, wantImages, debugImages, mergeDup) => {
       let collected = null;
       if (deepCollect && window.ClipperExpand) {
         try {
@@ -201,7 +202,7 @@ async function extractFrom(tab, cfg) {
             + (info.loaded ? "/" + info.loaded + "載入" : "");
         } catch (e) { collected = "failed"; }
       }
-      const data = window.Clipper ? window.Clipper.extract(document, location.href, { links: linkPolicy, images: imagePolicy, ban: ban, rules: rules }) : null;
+      const data = window.Clipper ? window.Clipper.extract(document, location.href, { links: linkPolicy, images: imagePolicy, ban: ban, merge: mergeDup, rules: rules }) : null;
 
       let refs = [];
       if (wantImages) {

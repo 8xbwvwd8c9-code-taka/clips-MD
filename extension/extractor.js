@@ -307,7 +307,50 @@
     return kept.join("\n");
   }
 
-  function cleanMarkdown(md, doc, pageUrl, policy, imgMode, ban) {
+  // 同一個區塊（空白行隔開）重複出現只留第一條；表格與程式碼圍籬不動。
+  function mergeBlocks(md) {
+    const lines = String(md || "").split("\n");
+    const out = [];
+    const seen = new Set();
+    let removed = 0;
+    let buf = [];
+    let fenceChar = "";
+    let fenceLen = 0;
+
+    const flush = () => {
+      if (!buf.length) return;
+      const text = buf.join("\n");
+      buf = [];
+      const isTable = text.split("\n").some((line) => line.trim().charAt(0) === "|");
+      const key = text.replace(/\s+/g, " ").trim();
+      if (!isTable && key.length > 1 && seen.has(key)) { removed += 1; return; }
+      if (key) seen.add(key);
+      out.push(text, "");
+    };
+
+    for (const line of lines) {
+      const m = line.match(/^\s*(`{3,}|~{3,})/);
+      if (fenceChar) {
+        out.push(line);
+        if (m && m[1][0] === fenceChar && line.trim().length >= fenceLen) fenceChar = "";
+        continue;
+      }
+      if (m) {
+        flush();
+        fenceChar = m[1][0];
+        fenceLen = m[1].length;
+        out.push(line);
+        continue;
+      }
+      if (!line.trim()) { flush(); continue; }
+      buf.push(line);
+    }
+    flush();
+
+    return { text: out.join("\n"), removed: removed };
+  }
+
+  function cleanMarkdown(md, doc, pageUrl, policy, imgMode, ban, mergeDup) {
     const mode = policy || "none";
     let origin = "";
     try { origin = new URL(pageUrl).origin; } catch (e) { origin = ""; }
@@ -342,7 +385,15 @@
       }
     }
     flush();
-    return normalize(out.join("\n"));
+
+    let text = normalize(out.join("\n"));
+    let removed = 0;
+    if (mergeDup !== false) {
+      const merged = mergeBlocks(text);
+      text = normalize(merged.text);
+      removed = merged.removed;
+    }
+    return { text: text, removed: removed };
   }
 
   const IMG_MAX = 800;
@@ -560,7 +611,8 @@
       if (text) { md = normalize(text); mode = "text"; }
     }
 
-    md = cleanMarkdown(md, doc, url, linkPolicy, imagePolicy, ban);
+    const cleaned = cleanMarkdown(md, doc, url, linkPolicy, imagePolicy, ban, (opts && opts.merge) !== false);
+    md = cleaned.text;
 
     const cjk = (md.match(/[\u3400-\u9fff]/g) || []).length;
     const words = md.split(/\s+/).filter(Boolean).length;
@@ -584,6 +636,7 @@
         mode: mode,
         links: linkPolicy,
         images: imagePolicy,
+        merged: cleaned.removed,
       },
     };
   }

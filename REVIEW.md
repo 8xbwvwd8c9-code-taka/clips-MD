@@ -16,7 +16,7 @@ check.ps1    一鍵檢查
 powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 ```
 
-12 項，結尾印 `ALL PASS` 或 `FAILED: n`。它驗：語法、manifest 契約、無網路與動態執行、42 條行為斷言、封裝內容、README 版本同步。
+12 項，結尾印 `ALL PASS` 或 `FAILED: n`。它驗：語法、manifest 契約、無網路與動態執行、44 條行為斷言、封裝內容、README 版本同步。
 
 ## 不可違反的契約
 
@@ -40,6 +40,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 - 覆蓋模式靠 `chrome.storage.local` 的 url → 檔名索引；換資料夾、檔案被外部刪掉、清掉擴充資料時會退回新增，不會猜
 - 覆蓋時只比正文長度：新的較短就保留舊檔，這是防止展開失敗把好內容蓋掉的取捨，不是逐段合併
 - 自動展開仍可能在站方延遲很久才補內容時漏抓（它只等到「節點不再增加」為止）
+- 文字合併以空白行分塊：站方若把兩件不同道具黏在同一塊、或同一塊裡混了會變動的編號，就不會被合併；表格與程式碼圍籬一律不動
 - 存圖前的自動捲動會讓瀏覽器去載 lazy 圖（等同使用者自己捲），不是零請求
 - 51 萬字的頁面轉換約 1.8 秒，期間阻塞主執行緒
 - `expand.js` 點完收合鈕就重掃，靠 `aria-expanded`／`data-open` 判斷已展開、靠 `data-lfold` 這類站方鍵去重；兩者都沒有的站，重繪後可能重複點同一區塊
@@ -69,4 +70,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 
 ## 版本
 
-0.20.0，封裝 `dist/clipper-0.20.0.zip`。
+0.21.0，封裝 `dist/clipper-0.21.0.zip`。

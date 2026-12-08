@@ -76,6 +76,19 @@ const rowMd = extract(rowHtml, "https://e.com/a", { links: "none", rules: { incl
 const rowLines = rowMd.split("\n").filter((line) => /地名\d/.test(line));
 check("行內清單列一列一行", rowLines.length === 6, "lines=" + rowLines.length + " / " + JSON.stringify(rowLines.slice(0, 2)));
 
+// 4c. 文字合併
+{
+  const w = load(wrap('<div class="body"><p>☆</p><p>[聖物卡] 高爾夫球 材料 1 種</p><p>☆</p><p>[聖物卡] 高爾夫球 材料 1 種</p><p>[聖物卡] 潘朵拉的藥水 材料 1 種</p></div>'), "https://e.com/a");
+  const out = w.Clipper.extract(w.document, "https://e.com/a", { links: "none", rules: { include: ".body" } });
+  const golf = (out.markdown.match(/高爾夫球/g) || []).length;
+  check("重複區塊只留一條", golf === 1 && /潘朵拉/.test(out.markdown) && out.meta.merged >= 1, "golf=" + golf + " merged=" + out.meta.merged);
+}
+{
+  const w = load(wrap('<div class="body"><table><tr><td>職業</td><td>A</td></tr><tr><td>職業</td><td>A</td></tr></table></div>'), "https://e.com/a");
+  const out = w.Clipper.extract(w.document, "https://e.com/a", { links: "none", rules: { include: ".body" } });
+  check("相同表格列不會被合併掉", (out.markdown.match(/職業/g) || []).length >= 2, out.markdown.slice(0, 80));
+}
+
 // 5. 圖片政策
 const imgHtml = wrap(
   '<p><a href="https://e.com/" title="回首頁"><img src="https://e.com/logo.png" alt="">首頁</a></p>' +

@@ -6,6 +6,7 @@ const imagesEl = document.getElementById("images");
 const useDebuggerEl = document.getElementById("useDebugger");
 const saveImagesEl = document.getElementById("saveImages");
 const overwriteEl = document.getElementById("overwrite");
+const mergeEl = document.getElementById("merge");
 const folderEl = document.getElementById("folder");
 
 document.getElementById("ver").textContent = "v" + chrome.runtime.getManifest().version;
@@ -17,6 +18,7 @@ chrome.runtime.sendMessage({ type: "GET_SETTINGS" }, (res) => {
   imagesEl.value = res.settings.images || "text";
   saveImagesEl.checked = !!res.settings.saveImages;
   overwriteEl.checked = res.settings.overwrite !== false;
+  mergeEl.checked = res.settings.mergeDuplicates !== false;
   useDebuggerEl.checked = !!res.settings.useDebugger;
 });
 
@@ -46,6 +48,10 @@ saveImagesEl.addEventListener("change", () => {
 
 overwriteEl.addEventListener("change", () => {
   chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { overwrite: overwriteEl.checked } });
+});
+
+mergeEl.addEventListener("change", () => {
+  chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { mergeDuplicates: mergeEl.checked } });
 });
 
 btn.onclick = () => {
