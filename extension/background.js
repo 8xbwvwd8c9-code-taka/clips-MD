@@ -50,6 +50,7 @@ function toMarkdownFile(data, collected) {
     "stats: " + q("nodes=" + (meta.nodes || 0) + " body=" + (meta.bodyChars || 0)),
     collected ? "collected: " + q(collected) : null,
     data.savedImages ? "images_saved: " + data.savedImages : null,
+    data.skippedImages ? "images_skipped: " + data.skippedImages : null,
     "---",
     "",
   ].filter((line) => line !== null).join("\n");
@@ -202,7 +203,6 @@ async function extractFrom(tab, cfg) {
       }
       const data = window.Clipper ? window.Clipper.extract(document, location.href, { links: linkPolicy, images: imagePolicy, ban: ban, rules: rules }) : null;
 
-      let images = [];
       let refs = [];
       if (wantImages) {
         // lazy 圖要進過視窗才有東西可讀，先像人一樣走一遍（請求是瀏覽器自己發的）
@@ -210,21 +210,15 @@ async function extractFrom(tab, cfg) {
           if (window.ClipperExpand && window.ClipperExpand.scrollThrough) await window.ClipperExpand.scrollThrough(20000);
           await new Promise((r) => setTimeout(r, 400));
         } catch (e) { /* 走不動就照現有的收 */ }
-        try {
-          if (debugImages && window.Clipper && window.Clipper.imageRefs) refs = window.Clipper.imageRefs();
-          else if (window.Clipper && window.Clipper.collectImages) images = window.Clipper.collectImages();
-        } catch (e) { images = []; refs = []; }
+        try { if (window.Clipper && window.Clipper.imageRefs) refs = window.Clipper.imageRefs(); } catch (e) { refs = []; }
       }
-      return { data, collected, images, refs };
+      return { data, collected, refs };
     },
   });
 
   const out = res && res.result;
   if (!out || !out.data || !out.data.markdown) throw new Error("這頁抽不出內容");
   if (out.data.markdown.length < 40) throw new Error("這頁正文太短，可能不是文章頁");
-  if (out.refs && out.refs.length && cfg.useDebugger) {
-    out.images = await readImagesViaDebugger(tabId, out.refs);
-  }
   return out;
 }
 
@@ -236,6 +230,60 @@ function effectiveUrl(data) {
     if (next.hostname === new URL(data.url).hostname) return next.href;
   } catch (e) { /* 保留原網址 */ }
   return data.url;
+}
+
+async function existingImages(names, folder) {
+  if (!names.length) return new Set();
+  try {
+    if (!(await ensureOffscreen())) return new Set();
+    const res = await chrome.runtime.sendMessage({
+      target: "offscreen",
+      type: "EXISTS",
+      dir: (folder ? folder + "/" : "") + "images",
+      names,
+    });
+    return new Set(res && res.ok ? res.have : []);
+  } catch (e) {
+    return new Set();
+  }
+}
+
+// 先把「資料夾裡已經有的圖」排除，只處理缺的——重剪同一頁時不再重讀、重存一遍。
+async function collectImageFiles(tabId, refs, cfg) {
+  const folder = String(cfg.folder || "").replace(/\\/g, "/").split("/").filter((s) => s && s !== "." && s !== "..").join("/");
+  const have = await existingImages(refs.map((r) => r.name), folder);
+  const missing = refs.filter((r) => !have.has(r.name));
+  const skipped = refs.length - missing.length;
+  if (!missing.length) return { files: [], skipped: skipped };
+
+  if (cfg.useDebugger) {
+    const files = await readImagesViaDebugger(tabId, missing);
+    return { files: files, skipped: refs.length - files.length };
+  }
+
+  const [res] = await chrome.scripting.executeScript({
+    target: { tabId },
+    args: [missing.map((r) => r.url)],
+    func: (urls) => (window.Clipper && window.Clipper.encodeImages ? window.Clipper.encodeImages(urls) : []),
+  });
+  const byUrl = new Map(((res && res.result) || []).map((item) => [item.url, item.data]));
+  const files = missing.filter((r) => byUrl.has(r.url)).map((r) => ({ name: r.name, data: byUrl.get(r.url) }));
+  return { files: files, skipped: refs.length - files.length };
+}
+
+async function readExisting(rel) {
+  try {
+    if (!(await ensureOffscreen())) return "";
+    const res = await chrome.runtime.sendMessage({ target: "offscreen", type: "READ", path: rel });
+    return res && res.ok ? String(res.text || "") : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+function bodyOf(md) {
+  const m = /^---\n[\s\S]*?\n---\n/.exec(String(md || ""));
+  return m ? md.slice(m[0].length) : md;
 }
 
 async function writeImages(images, folder) {
@@ -262,7 +310,7 @@ async function clipIndex() {
   }
 }
 
-async function save(data, collected, images) {
+async function save(data, collected, imageInfo) {
   const cfg = await settings();
   const folder = String(cfg.folder || "").replace(/\\/g, "/").split("/").filter((s) => s && s !== "." && s !== "..").join("/");
   const url = effectiveUrl(data);
@@ -277,8 +325,17 @@ async function save(data, collected, images) {
   const reused = !!rel;
   if (!rel) rel = newRel;
 
-  const saved = await writeImages(images, folder);
-  const md = toMarkdownFile({ ...data, url, savedImages: saved }, collected);
+  const info = imageInfo || { files: [], skipped: 0 };
+  const saved = await writeImages(info.files, folder);
+  const md = toMarkdownFile({ ...data, url, savedImages: saved, skippedImages: info.skipped }, collected);
+
+  if (reused && rel) {
+    // 同頁重剪：新的正文比舊的還少就保留舊檔，別把已經抓到的內容蓋掉
+    const old = await readExisting(rel);
+    if (old && bodyOf(old).trim().length > bodyOf(md).trim().length) {
+      return { name: rel, chars: old.length, where: "folder", saved: saved, skipped: info.skipped, overwritten: true, kept: true };
+    }
+  }
 
   const wrote = await writeToFolder(rel, md);
   if (wrote && wrote.ok) {
@@ -333,8 +390,9 @@ async function clip(tab) {
   try {
     const cfg = await settings();
     if (cfg.deep) badge("...", "#57534e");
-    const { data, collected, images } = await extractFrom(tab, cfg);
-    const out = await save(data, collected, images);
+    const { data, collected, refs } = await extractFrom(tab, cfg);
+    const imageInfo = cfg.saveImages && refs && refs.length ? await collectImageFiles(tabId, refs, cfg) : null;
+    const out = await save(data, collected, imageInfo);
     badge("OK", "#059669");
     const where = out.where === "folder" ? "已寫入資料夾" : "已下載";
     const why = out.where === "folder" ? "" : out.reason === "no-folder" ? "（未設定資料夾）" : out.reason === "no-permission" ? "（資料夾授權失效，到設定按「重新授權」）" : out.reason ? "（" + out.reason + "）" : "";

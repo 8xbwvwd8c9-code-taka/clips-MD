@@ -383,6 +383,29 @@
 
   // 只收「瀏覽器已經解碼好」的圖：畫進 canvas 再輸出，完全不對站方發出請求。
   // 沒載入完的（多半是 lazy）直接跳過，寧可少收也不製造流量。
+  function encodeImages(urls) {
+    const want = new Set(urls || []);
+    const out = [];
+    for (const img of document.querySelectorAll("img")) {
+      const src = img.currentSrc || img.src;
+      if (!src || !want.has(src)) continue;
+      if (!img.complete || !img.naturalWidth || img.naturalWidth < 8 || img.naturalHeight < 8) continue;
+      let data = "";
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+        ctx.drawImage(img, 0, 0);
+        data = canvas.toDataURL("image/png");
+      } catch (e) { continue; }
+      if (!data.startsWith("data:image/png;base64,") || data.length > IMG_MAX_LEN) continue;
+      out.push({ url: src, data: data.slice(22) });
+    }
+    return out;
+  }
+
   function collectImages() {
     const used = new Set();
     const seen = new Set();
@@ -565,5 +588,5 @@
     };
   }
 
-  global.Clipper = { extract: extract, collectImages: collectImages, imageRefs: imageRefs, imageName: imageName, imageLabel: imageLabel };
+  global.Clipper = { extract: extract, collectImages: collectImages, encodeImages: encodeImages, imageRefs: imageRefs, imageName: imageName, imageLabel: imageLabel };
 })(typeof window !== "undefined" ? window : globalThis);

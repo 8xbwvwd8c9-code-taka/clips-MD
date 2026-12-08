@@ -19,6 +19,45 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "EXISTS") {
+    (async () => {
+      try {
+        const dir = await idbGet("outDir");
+        if (!dir) { sendResponse({ ok: false, error: "no-folder" }); return; }
+        const parts = String(msg.dir || "").split("/").filter(Boolean);
+        let target = dir;
+        for (const part of parts) target = await target.getDirectoryHandle(part, { create: true });
+        const have = [];
+        for (const name of msg.names || []) {
+          try { await target.getFileHandle(name); have.push(name); } catch (e) { /* 不存在 */ }
+        }
+        sendResponse({ ok: true, have });
+      } catch (e) {
+        sendResponse({ ok: false, error: (e && e.message) || String(e) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === "READ") {
+    (async () => {
+      try {
+        const dir = await idbGet("outDir");
+        if (!dir) { sendResponse({ ok: false, error: "no-folder" }); return; }
+        const parts = String(msg.path || "").split("/").filter(Boolean);
+        const filename = parts.pop();
+        let target = dir;
+        for (const part of parts) target = await target.getDirectoryHandle(part, { create: true });
+        const handle = await target.getFileHandle(filename);
+        const file = await handle.getFile();
+        sendResponse({ ok: true, text: await file.text() });
+      } catch (e) {
+        sendResponse({ ok: false, error: (e && e.message) || String(e) });
+      }
+    })();
+    return true;
+  }
+
   if (msg.type === "WRITE_BIN_BATCH") {
     (async () => {
       try {

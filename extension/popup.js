@@ -55,7 +55,7 @@ btn.onclick = () => {
     btn.disabled = false;
     if (res && res.ok) {
       const why = res.where === "folder" ? "" : res.reason === "no-folder" ? "（未設定資料夾）" : res.reason === "no-permission" ? "（授權失效，到設定重新授權）" : res.reason ? "（" + res.reason + "）" : "";
-      outEl.textContent = (res.where === "folder" ? (res.overwritten ? "已覆蓋：" : "寫入資料夾：") : "已下載" + why + "：") + res.name + "\n" + res.chars + " 字" + (res.collected ? " · 收集 " + res.collected : "") + (res.saved ? " · 圖 " + res.saved + " 張" : "");
+      outEl.textContent = (res.where === "folder" ? (res.kept ? "保留原檔（新抓較少）：" : res.overwritten ? "已覆蓋：" : "寫入資料夾：") : "已下載" + why + "：") + res.name + "\n" + res.chars + " 字" + (res.collected ? " · 收集 " + res.collected : "") + (res.saved ? " · 圖 " + res.saved + " 張" : "") + (res.skipped ? " · 略過 " + res.skipped + " 張（已有）" : "");
     } else {
       outEl.textContent = (res && res.error) || "失敗";
     }

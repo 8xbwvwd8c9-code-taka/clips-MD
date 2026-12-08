@@ -38,6 +38,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 - 「顯示更多」會一直點到時間用完，遇到上萬筆的分區會載入很久（20 秒上限大約幾千筆）；要更多就切 45／90 秒
 - 存圖片用 canvas 重新編碼成 PNG，畫質與原檔不同、體積可能變大；只收瀏覽器已解碼的圖，所以要先自動走一遍頁面讓 lazy 圖載入，走不到的就沒有
 - 覆蓋模式靠 `chrome.storage.local` 的 url → 檔名索引；換資料夾、檔案被外部刪掉、清掉擴充資料時會退回新增，不會猜
+- 覆蓋時只比正文長度：新的較短就保留舊檔，這是防止展開失敗把好內容蓋掉的取捨，不是逐段合併
+- 自動展開仍可能在站方延遲很久才補內容時漏抓（它只等到「節點不再增加」為止）
 - 存圖前的自動捲動會讓瀏覽器去載 lazy 圖（等同使用者自己捲），不是零請求
 - 51 萬字的頁面轉換約 1.8 秒，期間阻塞主執行緒
 - `expand.js` 點完收合鈕就重掃，靠 `aria-expanded`／`data-open` 判斷已展開、靠 `data-lfold` 這類站方鍵去重；兩者都沒有的站，重繪後可能重複點同一區塊
@@ -67,4 +69,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 
 ## 版本
 
-0.19.0，封裝 `dist/clipper-0.19.0.zip`。
+0.20.0，封裝 `dist/clipper-0.20.0.zip`。
