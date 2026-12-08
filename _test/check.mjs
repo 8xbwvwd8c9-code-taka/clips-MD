@@ -89,6 +89,22 @@ check("行內清單列一列一行", rowLines.length === 6, "lines=" + rowLines.
   check("相同表格列不會被合併掉", (out.markdown.match(/職業/g) || []).length >= 2, out.markdown.slice(0, 80));
 }
 
+{
+  const rows = ["162954", "171271", "173948", "176844"].map((id, i) =>
+    '<p>' + id + '真埃斯卡洛斯盔甲材料 ' + (i % 2 + 1) + ' 種</p>').join("");
+  const w = load(wrap('<div class="body">' + rows + '</div>'), "https://e.com/a");
+  const out = w.Clipper.extract(w.document, "https://e.com/a", { links: "none", rules: { include: ".body" } });
+  const hits = (out.markdown.match(/真埃斯卡洛斯盔甲/g) || []).length;
+  check("同名的列只留一條（編號不同也算重複）", hits === 1, "hits=" + hits + " merged=" + out.meta.merged);
+}
+{
+  const w = load(wrap('<a class="row" href="#1"><span class="id">162954</span><img src="https://e.com/a.png" alt=""><span>真埃斯卡洛斯盔甲</span></a>' +
+    '<a class="row" href="#2"><span class="id">171271</span><img src="https://e.com/b.png" alt=""><span>真埃斯卡洛斯盔甲</span></a>' +
+    '<a class="row" href="#3"><span class="id">173948</span><img src="https://e.com/c.png" alt=""><span>真埃斯卡洛斯頭盔</span></a>'), "https://e.com/a");
+  const refs = w.Clipper.imageRefs();
+  check("同名道具的圖只收一張", refs.length === 2 && /盔甲/.test(refs[0].name) && /頭盔/.test(refs[1].name), JSON.stringify(refs.map(function (r) { return r.name; })));
+}
+
 // 5. 圖片政策
 const imgHtml = wrap(
   '<p><a href="https://e.com/" title="回首頁"><img src="https://e.com/logo.png" alt="">首頁</a></p>' +

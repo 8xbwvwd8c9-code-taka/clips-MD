@@ -16,7 +16,7 @@ check.ps1    一鍵檢查
 powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 ```
 
-12 項，結尾印 `ALL PASS` 或 `FAILED: n`。它驗：語法、manifest 契約、無網路與動態執行、44 條行為斷言、封裝內容、README 版本同步。
+12 項，結尾印 `ALL PASS` 或 `FAILED: n`。它驗：語法、manifest 契約、無網路與動態執行、46 條行為斷言、封裝內容、README 版本同步。
 
 ## 不可違反的契約
 
@@ -70,4 +70,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 
 ## 版本
 
-0.21.0，封裝 `dist/clipper-0.21.0.zip`。
+0.22.0，封裝 `dist/clipper-0.22.0.zip`。

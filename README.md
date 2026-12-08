@@ -132,6 +132,8 @@ front matter 的 `images` 記錄這次用了哪一種，事後看得出 note 是
 
 檔名優先用**道具名稱**：圖所在那一列若長成「編號 + 圖 + 名稱」（例：`201282`、`騎士團單手劍(刻印)`），就存成 `201282騎士團單手劍(刻印).png`；判斷不出來才退回網址末段。重複加 `-2`、`-3`。
 
+同一件道具在不同列可能有不同編號、不同圖檔，**依名稱去重只收第一張**——不會為了九個編號存九張一樣的圖。
+
 同一個資料夾重剪時，**已經存在的圖直接跳過**（先問資料夾有哪些檔名，缺的才讀／才畫），彈窗會顯示「圖 N 張 · 略過 M 張」，front matter 記 `images_saved` 與 `images_skipped`。
 
 勾「用除錯器讀快取」則改走 CDP：`Page.getResourceTree` 找出這個分頁載入過的圖，`Page.getResourceContent` 直接拿原始位元組（webp 存 webp，不重編碼、不受跨網域限制）。一樣只拿已載入的；代價是 attach 期間 Chrome 會顯示「Clipper 已開始偵錯此瀏覽器」的橫幅，存完立刻 detach。沒載入過的圖，兩條路都拿不到。
@@ -139,6 +141,8 @@ front matter 的 `images` 記錄這次用了哪一種，事後看得出 note 是
 ### 文字合併
 
 彈窗的「文字合併」（預設開）會把**空白行隔開的區塊**去重：同一段文字出現第二次以後只留第一條，front matter 記 `merged: N`。
+
+像 `162954真埃斯卡洛斯盔甲材料 1 種` 這種「編號 + 名稱 + 材料 N 種」的列，比對時會去掉開頭編號與尾端材料／怪物／等級，所以同一件東西不同編號也只留第一條；不同名字（盔甲／頭盔）照樣各留一條。
 
 表格（任何一行以 `|` 開頭）與 ``` 圍籬裡的內容一律不動，避免表格分隔列、程式碼被吃掉。
 
@@ -195,7 +199,7 @@ clipper/
 │  ├─ popup.html/js          存檔按鈕、資料夾狀態、深度收集開關
 │  ├─ icons/
 │  └─ vendor/                readability 0.6.0、turndown 7.2.5
-├─ dist/clipper-0.21.0.zip   商店上傳用封裝
+├─ dist/clipper-0.22.0.zip   商店上傳用封裝
 ├─ _test/                    jsdom 離線驗證
 └─ LICENSE
 ```
@@ -218,7 +222,7 @@ byline: ""
 published: ""
 lang: "zh-Hant"
 chars: 491891
-clipper: "0.21.0"
+clipper: "0.22.0"
 mode: "whole-page"
 images: "text"
 stats: "nodes=184203 body=452118"

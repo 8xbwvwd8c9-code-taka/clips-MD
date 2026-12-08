@@ -322,7 +322,16 @@
       const text = buf.join("\n");
       buf = [];
       const isTable = text.split("\n").some((line) => line.trim().charAt(0) === "|");
-      const key = text.replace(/\s+/g, " ").trim();
+      let key = text.replace(/\s+/g, " ").trim();
+      // 「162954真埃斯卡洛斯盔甲材料 1 種」這種列：編號與材料數不同、東西是同一件，
+      // 去掉前面的編號與後面的材料／怪物／等級尾巴再比，才合得起來。
+      if (key.indexOf("\n") === -1 && /^\d+\S/.test(key)) {
+        key = key
+          .replace(/^\d+/, "")
+          .replace(/\s*(材料|怪物)\s*\d+\s*種.*$/, "")
+          .replace(/\s*Lv\s*[\d~\-–]+.*$/i, "")
+          .trim();
+      }
       if (!isTable && key.length > 1 && seen.has(key)) { removed += 1; return; }
       if (key) seen.add(key);
       out.push(text, "");
@@ -460,14 +469,19 @@
   function collectImages() {
     const used = new Set();
     const seen = new Set();
+    const seenItems = new Set();
     const out = [];
     for (const img of document.querySelectorAll("img")) {
       if (out.length >= IMG_MAX) break;
       const src = img.currentSrc || img.src;
       if (!src || seen.has(src) || JUNK_IMAGE.test(src)) continue;
       if (img.closest("header, nav, footer, .sidebar, .menu, .breadcrumb")) continue;
+      const label = imageLabel(img);
+      const item = itemKey(label);
+      if (item && seenItems.has(item)) continue;
       if (!img.complete || !img.naturalWidth || img.naturalWidth < 8 || img.naturalHeight < 8) continue;
       seen.add(src);
+      if (item) seenItems.add(item);
       let data = "";
       try {
         const canvas = document.createElement("canvas");
@@ -479,23 +493,33 @@
         data = canvas.toDataURL("image/png");
       } catch (e) { continue; } // 跨網域會污染畫布，跳過
       if (!data.startsWith("data:image/png;base64,") || data.length > IMG_MAX_LEN) continue;
-      out.push({ name: imageName(imageLabel(img) || src, used), data: data.slice(22) });
+      out.push({ name: imageName(label || src, used), data: data.slice(22) });
     }
     return out;
+  }
+
+  // 同一件東西在不同列可能有不同編號、不同圖檔，但名字一樣——只留第一張。
+  function itemKey(label) {
+    return String(label || "").replace(/^\d+/, "").replace(/\s+/g, " ").trim().toLowerCase();
   }
 
   // 給 debugger 模式用：只回網址與命名，不碰 canvas，載入過的圖交給 CDP 讀原始位元組。
   function imageRefs() {
     const used = new Set();
     const seen = new Set();
+    const seenItems = new Set();
     const out = [];
     for (const img of document.querySelectorAll("img")) {
       if (out.length >= IMG_MAX) break;
       const src = img.currentSrc || img.src;
       if (!src || seen.has(src) || JUNK_IMAGE.test(src)) continue;
       if (img.closest("header, nav, footer, .sidebar, .menu, .breadcrumb")) continue;
+      const label = imageLabel(img);
+      const item = itemKey(label);
+      if (item && seenItems.has(item)) continue;
       seen.add(src);
-      out.push({ url: src, name: imageName(imageLabel(img) || src, used) });
+      if (item) seenItems.add(item);
+      out.push({ url: src, name: imageName(label || src, used) });
     }
     return out;
   }
