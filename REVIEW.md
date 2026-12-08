@@ -1,0 +1,65 @@
+# REVIEW.md — 給其他 AI 的審查說明
+
+## 這是什麼
+
+Chrome MV3 擴充：把當前頁面抽成乾淨 Markdown，寫進使用者指定的資料夾（File System Access），寫不進去才退回下載。零網路、零伺服器、零追蹤。
+
+```
+extension/   要審的程式（18 檔，其中 vendor/ 是 readability 與 turndown）
+_test/       jsdom 驗證腳本
+check.ps1    一鍵檢查
+```
+
+## 先跑這個
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
+```
+
+12 項，結尾印 `ALL PASS` 或 `FAILED: n`。它驗：語法、manifest 契約、無網路與動態執行、32 條行為斷言、封裝內容、README 版本同步。
+
+## 不可違反的契約
+
+1. **零網路**：`extension/*.js` 不得出現 `fetch(` 或 `XMLHttpRequest`
+2. **權限固定**：只有 `activeTab, scripting, downloads, storage, offscreen`；不得有 `host_permissions`、`content_scripts`
+3. **只在手勢當下注入**：使用者按快捷鍵或按鈕才 `scripting.executeScript`，不得常駐
+4. **輸出格式**：檔案一定以 `---` front matter 開頭，含 `clipper:` 且等於 manifest 版本
+5. **寫檔順序**：使用者選的資料夾優先；失敗才跳「另存新檔」，不得靜默丟進下載資料夾
+6. **副作用邊界**：只有 `expand.js` 會動頁面 DOM（展開、點擊），過濾一律在 `cleanMarkdown()` 內做
+
+## 需要人／模型判斷，自動化驗不到
+
+- `JUNK_LINE` / `JUNK_WORDS` / `JUNK_IMAGE` 的誤殺風險：整行比對，但短行（如「分享」當標題）會被吃掉
+- BAN 規則同樣是整行含字即丟，使用者自己填的字串（例如 `圖`）會連正文一起砍；這是設定頁明講的語意，不算 bug
+- `renderTable()` 的近似：`colspan` 以重複或空欄處理，`rowspan` 不處理
+- `actions` 會真的點擊使用者指定的元素，可能觸發頁面副作用（送出表單、下單）
+- 符號收合鈕（`＋`、`▸`）靠 `aria-expanded`、`aria-label`／`title` 或標題列判斷；只畫圖示、不帶任何屬性的站會漏點
+- 51 萬字的頁面轉換約 1.8 秒，期間阻塞主執行緒
+- `expand.js` 假設站方重繪後會重建 `<details>`，最多掃六輪；不成立時會少抓
+
+## 已知限制（不要當 bug 回報）
+
+- 虛擬滾動的列表會漏內容
+- 需要登入或手動點擊才出現的內容拿不到
+- 只保留圖片網址，不下載圖片
+- 下載模式下 Chrome 有時不採用 `filename`（變成 UUID 或「下載.md」）——這是資料夾模式為主路徑的原因
+- 抽不到主文時會退化成整頁或純文字，`mode` 欄位會說明走了哪條路
+
+## 審查重點
+
+| 檔案 | 看什麼 |
+| --- | --- |
+| `extractor.js` | `extract()` 的分支順序 `rules → readability → whole-page → text`；改動最容易讓某些站抽不到 |
+| `background.js` | 注入參數 `args: [deep, links, rules, images, ban]` 與 `func` 簽名必須一致；front matter 欄位 |
+| `expand.js` | 展開順序與時間預算（`waitFor` 到 30%、`actions` 到 60%、其餘留給展開與滾動） |
+| `manifest.json` | 權限若有增加，必須說明理由 |
+
+## 驗證分級
+
+- 自動：`check.ps1`
+- 半自動：`_test/` 可單獨跑（`check.mjs`、`tables.mjs`、`clean.mjs`、`rules.mjs`、`actions.mjs`、`waitfor.mjs`、`bench.mjs`）
+- 只能實機：Chrome 載入後按快捷鍵的實際行為、資料夾授權、下載命名
+
+## 版本
+
+0.16.1，封裝 `dist/clipper-0.16.1.zip`。

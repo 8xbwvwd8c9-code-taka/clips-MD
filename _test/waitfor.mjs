@@ -1,0 +1,14 @@
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+import path from "node:path";
+import { EXT } from "./env.mjs";
+const files = ["expand.js", "vendor/readability.js", "vendor/turndown.js", "extractor.js"];
+const dom = new JSDOM("<!doctype html><html><body><div id=app></div></body></html>", { url: "https://example.com/x", runScripts: "outside-only", pretendToBeVisual: true });
+for (const f of files) dom.window.eval(fs.readFileSync(path.join(EXT, f), "utf8"));
+const w = dom.window;
+setTimeout(() => { const d = w.document.createElement("div"); d.className = "content"; d.textContent = "內容到位"; w.document.body.appendChild(d); }, 600);
+const t0 = Date.now();
+const info = await w.ClipperExpand.run({ maxMs: 4000, waitFor: ".content" });
+console.log("waited:", info.waited, "elapsed:", Date.now() - t0, "found:", !!w.document.querySelector(".content"));
+const miss = await w.ClipperExpand.run({ maxMs: 800, waitFor: ".never-appears" });
+console.log("miss waited:", miss.waited, "elapsed:", miss.ms);

@@ -1,0 +1,194 @@
+# Clipper — 網頁轉 Markdown
+
+瀏覽器擴充：把當前頁面抽成乾淨的 Markdown，寫進你指定的資料夾。
+沒有帳號、沒有伺服器、沒有配額、沒有追蹤，內容不離開這台機器。
+
+## 安裝
+
+1. `chrome://extensions` → 開開發人員模式 → 「載入未封裝項目」→ 選 `extension\`
+2. 點工具列圖示 → 「設定」→ 選一個資料夾（例如 Obsidian vault 裡的 `Clipper`），Chrome 問授權時選「編輯檔案」
+3. 在任何頁面按 `Ctrl+Shift+M`（macOS `Command+Shift+M`）
+
+之後檔案直接寫進那個資料夾，檔名 `2026-12-08-014446-標題.md`。
+
+沒選資料夾、或資料夾授權失效時，會跳瀏覽器「另存新檔」對話框（檔名已填好），不會靜默丟進下載資料夾。授權失效的處理：設定頁按「重新授權」。
+
+## 為什麼要選資料夾
+
+擴充不能任意寫檔。寫法有兩種：
+
+| 方式 | 檔名 | 大檔 | 位置 |
+| --- | --- | --- | --- |
+| File System Access（設定頁選資料夾） | 完全自己決定 | 無限制 | 任意資料夾 |
+| `chrome.downloads`（未設定時） | 交給 Chrome，可能被改成 blob 的 UUID | 受 data URL 大小限制 | 下載資料夾 |
+
+所以資料夾模式是主路徑，下載只是沒設定時的退路。
+
+## 深度收集
+
+按下存檔後先展開頁面再抽：
+
+1. 先打開頁面上所有 `<details>`（例如 lmwiki 的 182 個抽卡池）、文字含「更多／展開／read more」的按鈕，以及只有一個 `＋`／`▸` 的收合鈕——那種鈕看 `aria-expanded`、`aria-label`／`title`、或是否長在標題列，數量加減與購買鈕會被排除；每次展開後重掃一遍（站方重繪會換掉節點），最多六輪
+2. 等每個展開的區塊都真的有內容（不是只看節點數有沒有變）
+3. 只有在沒展開到東西時才滾：每步 0.85 個視窗高、180ms，高度連續 4 次沒變就停，短頁至少等 4 秒
+4. 回到原本位置，交給 Readability 抽正文
+
+最長 20 秒，結果記在 front matter：`collected: "4.2s/6步/182展開"`。彈窗可關掉。
+
+## 過濾
+
+轉完 Markdown 後再跑一次 `cleanMarkdown()`，處理論壇與列表頁常見的雜訊：
+
+| 規則 | 例子 |
+| --- | --- |
+| `javascript:`、`#`、空連結不寫入，只留文字 | `[上一篇](javascript:...)` → 整行消失 |
+| 純數字／符號的假連結一併清掉 | `[10](javascript:;)`、`[-](javascript:;)` |
+| 「連結包圖片」收斂成單一圖片 | `[![](a.png)](a.png)` → `![](a.png)` |
+| 連結包圖片、圖後面還跟著說明文字 | `[![](a.png)說明](a.png "回首頁")` → `![](a.png)說明` |
+| `data:` 內嵌圖、頭像、表情、追蹤像素不寫入 | `/avataruserpic/`、`pixel.gif`、`doubleclick` |
+| 樣板行整行丟棄 | 板務人員、水桶名單、作品介紹、分享、檢舉、上一篇、下一篇、IP 位置、發文時間 |
+| 貼文裡被轉義的 `<table>` 還原成 Markdown 表格 | `&lt;table&gt;…` → GFM 表格 |
+| 沒有 `<thead>` 的表格自動把首列當表頭 | `<table><tr><td>職業` → `\| 職業 \| … \|` 加分隔列 |
+| 連結依設定處理（預設只留文字） | `[力卡溫](https://lmwiki.net/card/261)` → `力卡溫` |
+| 圖片依設定處理（預設只留文字） | `![](https://lmwiki.net/icons/iron_boots.png)鋼鐵長靴` → `鋼鐵長靴` |
+| BAN 規則命中的行整行丟棄 | `![]`、`/^廣告/` |
+
+樣板詞清單在 `extractor.js` 的 `JUNK_EXACT` / `JUNK_WORDS` / `JUNK_IMAGE`，只做整行比對，不動句子中間的字。
+
+### 逐站規則
+
+設定頁可以寫 JSON 指定某站的主文容器或要丟掉的區塊，套用順序在 Readability 之前（`mode: "rules"`）：
+
+```json
+{
+  "forum.gamer.com.tw": {
+    "include": ".c-article",
+    "exclude": [".c-post__footer", ".c-article__ad"],
+    "waitFor": ".c-article",
+    "actions": [{ "click": ".show-all", "all": true }, { "wait": 500 }]
+  },
+  "example.com": { "include": ".post-body" }
+}
+```
+
+`actions` 是展開前的動作序列，最多 10 步：`{ "click": "選擇器", "all": true }`（`all` 點前 20 個）、`{ "wait": 毫秒 }`、`{ "waitFor": "選擇器" }`、`{ "scroll": true }`。
+
+host 用完全比對或後綴比對（`gamer.com.tw` 會命中 `forum.gamer.com.tw`）。`include` 命中時只轉那些節點；`exclude` 一律先刪；`waitFor` 會在展開前先等這個選擇器出現（最多吃掉一半的時間預算）。
+
+### metadata
+
+`byline` / `published` / `site` 會先讀 JSON-LD（`Article`、`DiscussionForumPosting` 等）與 `og:*`，抓不到才退回 Readability。有 `<link rel="canonical">` 且同網域時，front matter 的 `url` 用 canonical。
+
+### 連結政策
+
+彈窗的「連結」三選一，預設**只留文字**：
+
+| 選項 | 行為 |
+| --- | --- |
+| 只留文字（預設） | 除了指向本頁自己的連結，全部拆成純文字；圖片另外由「圖片」選單處理 |
+| 保留同站 | 同網域的連結保留成 `[文字](網址)`，站外拆掉 |
+| 全部保留 | 原樣輸出 |
+
+### 圖片政策
+
+彈窗的「圖片」三選一，預設**只留文字**：
+
+| 選項 | 行為 |
+| --- | --- |
+| 只留文字（預設） | 圖片換成 alt 文字，alt 是空的就整段消失：`![](iron_boots.png)鋼鐵長靴` → `鋼鐵長靴` |
+| 只留網址 | 圖片換成裸網址，留著日後回查原圖 |
+| 保留圖片 | 原樣輸出 `![](網址)`（外層若包著連結，外層先被收斂掉） |
+
+front matter 的 `images` 記錄這次用了哪一種，事後看得出 note 是怎麼來的。
+
+### BAN 規則
+
+設定頁「BAN 規則」一行一條，只做整行判斷：**該行含有這段字就整行丟掉**（不分大小寫）。要更精確就寫 `/正則/`：
+
+```
+![]
+/^廣告/
+```
+
+`![]` 命中 alt 為空的圖片，也就是論壇與維基最常見的那種裝飾圖。要有 alt 的圖也一起清掉，用彈窗的「圖片：只留文字」比較直接；BAN 是留給站方固定樣板與臨時想砍的字。
+
+逐站規則 JSON 也能寫 `"ban": ["字串"]`，只對那一站生效，會跟全域清單合併。
+
+## 改快捷鍵
+
+`chrome://extensions/shortcuts`（彈窗右下角直接跳過去）。Chrome 不允許擴充用程式改快捷鍵。
+
+## 權限
+
+| 權限 | 用途 |
+| --- | --- |
+| `activeTab` | 只在你按快捷鍵或按鈕那一刻取得當前分頁 |
+| `scripting` | 把擷取程式注入那一頁 |
+| `downloads` | 未設定資料夾時的退路 |
+| `storage` | 記住設定 |
+| `offscreen` | 產生下載用的 Blob URL、寫入你選的資料夾 |
+
+沒有常駐 content script、沒有 `<all_urls>`、不讀其他分頁、不對外連線。
+
+## 目錄
+
+```
+clipper/
+├─ extension/
+│  ├─ manifest.json
+│  ├─ options.html/js        選擇輸出資料夾（File System Access）
+│  ├─ idb.js                 handle 存在 IndexedDB
+│  ├─ expand.js              自動滾到底、展開「更多」
+│  ├─ extractor.js           Readability → Turndown（純函式）
+│  ├─ background.js          注入 → 收集 → 寫檔（資料夾優先，下載備援）
+│  ├─ offscreen.html/js      Blob URL 與資料夾寫入
+│  ├─ popup.html/js          存檔按鈕、資料夾狀態、深度收集開關
+│  ├─ icons/
+│  └─ vendor/                readability 0.6.0、turndown 7.2.5
+├─ dist/clipper-0.16.1.zip   商店上傳用封裝
+├─ _test/                    jsdom 離線驗證
+└─ LICENSE
+```
+
+## 抽取策略
+
+先用 Readability 抽主文；抽到的字數不到整頁內文的 60% 就改用整頁轉換（先砍掉 nav／header／footer／側欄／留言／分享區），避免大表格頁只拿到一半。走了哪條路寫在 front matter 的 `mode`：`readability`、`whole-page`、`body`、`text`。
+
+做法參考 firecrawl（只取設計，沒有貼它的程式碼；它是 AGPL，本專案是 MIT）：先清樣板再判斷主文、相對連結與圖片補成絕對網址、抽完做比例檢查才決定要不要退回整頁。
+
+## 輸出格式
+
+```markdown
+---
+title: "抽卡｜天堂M維基百科"
+url: "https://lmwiki.net/guide/cgacha"
+clipped: "2026-12-08T01:44:46+08:00"
+site: "天堂M維基百科"
+byline: ""
+published: ""
+lang: "zh-Hant"
+chars: 491891
+clipper: "0.16.1"
+mode: "whole-page"
+images: "text"
+stats: "nodes=184203 body=452118"
+collected: "3.1s/22步/182展開"
+---
+```
+
+## 限制
+
+- 虛擬滾動的列表（長推文串、訊息流）會把上方節點從 DOM 移除，滾完再抽會漏
+- 需要登入或手動點擊才出現的內容拿不到
+- Readability 對論壇串、商品頁、儀表板效果一般
+- 不下載圖片：預設把圖換成 alt 文字，要留網址或原圖 markdown 就在彈窗切換
+- `chrome://`、擴充商店等受保護頁無法注入
+
+## 測試
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1   # 全部檢查
+cd _test
+node check.mjs                                                   # 只跑行為斷言
+node run.mjs "https://example.com/article"                        # 單頁抽取
+```

@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Clipper — 網頁轉 Markdown",
+  "version": "0.16.1",
+  "description": "把任何網頁存成乾淨的 Markdown，直接在瀏覽器下載。無帳號、無伺服器、無追蹤。",
+  "permissions": ["activeTab", "scripting", "downloads", "storage", "offscreen"],
+  "background": { "service_worker": "background.js" },
+  "options_page": "options.html",
+  "action": {
+    "default_title": "存成 Markdown",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "commands": {
+    "clip-page": {
+      "suggested_key": { "default": "Ctrl+Shift+M", "mac": "Command+Shift+M" },
+      "description": "把當前頁面存成 Markdown"
+    }
+  }
+}

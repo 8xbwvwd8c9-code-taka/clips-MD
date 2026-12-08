@@ -1,0 +1,13 @@
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+import path from "node:path";
+import { EXT } from "./env.mjs";
+const files = ["vendor/readability.js", "vendor/turndown.js", "extractor.js"];
+const url = process.argv[2];
+const html = await (await fetch(url, { headers: { "user-agent": "Mozilla/5.0 Chrome/131.0" } })).text();
+const dom = new JSDOM(html, { url, runScripts: "outside-only" });
+for (const f of files) dom.window.eval(fs.readFileSync(path.join(EXT, f), "utf8"));
+const out = dom.window.Clipper.extract(dom.window.document, url);
+const rel = [...out.markdown.matchAll(/\]\((\/[^)\s]+)\)/g)].length;
+const abs = [...out.markdown.matchAll(/\]\(https?:\/\/[^)\s]+\)/g)].length;
+console.log("relative links:", rel, " absolute links:", abs);

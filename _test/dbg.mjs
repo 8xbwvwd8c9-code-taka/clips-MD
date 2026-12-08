@@ -1,0 +1,13 @@
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+import path from "node:path";
+import { EXT } from "./env.mjs";
+const files = ["vendor/readability.js", "vendor/turndown.js", "extractor.js"];
+const html = `<!doctype html><html><body><main><p>${"前言。".repeat(50)}</p><div class="junk">廣告</div><div class="body"><p>真正內容</p></div></main></body></html>`;
+const dom = new JSDOM(html, { url: "https://e.com/a", runScripts: "outside-only" });
+for (const f of files) dom.window.eval(fs.readFileSync(path.join(EXT, f), "utf8"));
+const out = dom.window.Clipper.extract(dom.window.document, "https://e.com/a", { links: "none", rules: { include: ".body" } });
+console.log("mode:", out.meta.mode, "chars:", out.meta.chars, "bodyChars:", out.meta.bodyChars);
+console.log("has body el:", !!dom.window.document.querySelector(".body"));
+const out2 = dom.window.Clipper.extract(dom.window.document, "https://e.com/a", { links: "none", rules: { exclude: [".junk"] } });
+console.log("exclude mode:", out2.meta.mode, "含廣告:", /廣告/.test(out2.markdown));

@@ -1,0 +1,12 @@
+# 依賴與虛擬環境
+_test/node_modules/
+_test/venv/
+__pycache__/
+*.pyc
+
+# 抓下來對照用的頁面（可重抓，不進版控）
+_test/html/
+
+# 系統檔
+.DS_Store
+Thumbs.db

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>Clipper 設定</title>
+<style>
+  body { margin: 0; padding: 32px; font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif; background: #fbfbfa; color: #1c1917; }
+  main { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p.lead { color: #57534e; margin: 0 0 24px; }
+  .card { background: #fff; border: 1px solid #e7e5e4; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .status { font-size: 13px; color: #44403c; margin-bottom: 12px; word-break: break-all; }
+  button { padding: 8px 14px; border-radius: 8px; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+  button.primary { background: #1c1917; color: #fff; }
+  button.ghost { background: #e7e5e4; color: #1c1917; margin-left: 8px; }
+  h2 { font-size: 14px; margin: 0 0 6px; }
+  textarea { width: 100%; box-sizing: border-box; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; padding: 10px; border: 1px solid #d6d3d1; border-radius: 8px; background: #fff; color: #1c1917; resize: vertical; }
+  .status { margin-left: 10px; }
+  .hint { font-size: 12px; color: #57534e; margin: 0 0 10px; }
+  ol { padding-left: 20px; color: #57534e; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Clipper 設定</h1>
+  <p class="lead">指定一個資料夾，剪下來的 Markdown 直接寫進去；不指定就存到瀏覽器下載資料夾。</p>
+
+  <div class="card">
+    <div id="status" class="status">讀取中…</div>
+    <button id="pick" class="primary">選擇資料夾</button>
+    <button id="recheck" class="primary" hidden>重新授權</button>
+    <button id="clear" class="ghost">清除</button>
+  </div>
+
+  <div class="card">
+    <h2>BAN 規則</h2>
+    <p class="hint">一行一條，整行丟棄：該行含有這段字就不寫進 Markdown（不分大小寫）。要更精確可寫 <code>/正則/</code>。例：<code>![]</code> 丟掉所有圖片行、<code>/^廣告/</code> 丟掉以「廣告」開頭的行。</p>
+    <textarea id="ban" rows="6" spellcheck="false" placeholder="![]"></textarea>
+    <button id="saveBan" class="primary">儲存 BAN 規則</button>
+    <span id="banStatus" class="status"></span>
+  </div>
+
+  <div class="card">
+    <h2>逐站規則</h2>
+    <p class="hint">指定某個站的主文容器或要丟掉的區塊，留空表示照預設。JSON 格式：<code>{ "forum.gamer.com.tw": { "include": ".c-article", "exclude": [".c-post__footer"], "waitFor": ".c-article", "actions": [{ "click": ".show-all", "all": true }, { "wait": 500 }], "ban": ["要刪的字"] } }</code>。只想刪幾行字用上面的 BAN 規則，不必動這一欄。</p>
+    <textarea id="rules" rows="8" spellcheck="false"></textarea>
+    <button id="saveRules" class="primary">儲存規則</button>
+    <span id="rulesStatus" class="status"></span>
+  </div>
+
+  <div class="card">
+    <ol>
+      <li>按「選擇資料夾」，選你的筆記資料夾（例如 Obsidian vault 裡的 <code>Clipper</code>）。</li>
+      <li>Chrome 會問一次授權，選「編輯檔案」。</li>
+      <li>之後按 <code>Ctrl+Shift+M</code> 就直接寫進那個資料夾，不再經過下載。</li>
+    </ol>
+  </div>
+</main>
+<script src="idb.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

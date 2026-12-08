@@ -1,0 +1,150 @@
+import { JSDOM, VirtualConsole } from "jsdom";
+import { EXT } from "./env.mjs";
+
+const vc = new VirtualConsole();
+import fs from "node:fs";
+import path from "node:path";
+
+const CODE = ["expand.js", "vendor/readability.js", "vendor/turndown.js", "extractor.js"];
+
+let failed = 0;
+function check(name, ok, detail) {
+  if (ok) { console.log("PASS  " + name); return; }
+  failed += 1;
+  console.log("FAIL  " + name + (detail ? "  — " + detail : ""));
+}
+
+function load(html, url) {
+  const dom = new JSDOM(html, { url, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc });
+  for (const f of CODE) dom.window.eval(fs.readFileSync(path.join(EXT, f), "utf8"));
+  return dom.window;
+}
+
+function extract(html, url, opts) {
+  const w = load(html, url);
+  return w.Clipper.extract(w.document, url, opts || { links: "none" });
+}
+
+const filler = "前言段落。".repeat(60);
+const wrap = (body, head) => `<!doctype html><html lang="zh-TW"><head><title>T</title>${head || ""}</head><body><main><p>${filler}</p>${body}</main></body></html>`;
+
+// 1. manifest 契約
+const manifest = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8"));
+const perms = (manifest.permissions || []).slice().sort().join(",");
+check("manifest 權限僅四項加 offscreen", perms === "activeTab,downloads,offscreen,scripting,storage", perms);
+check("manifest 沒有 host_permissions", !manifest.host_permissions, JSON.stringify(manifest.host_permissions));
+check("manifest 沒有常駐 content_scripts", !manifest.content_scripts);
+check("background 是 service worker", manifest.background?.service_worker === "background.js");
+const refs = [manifest.background?.service_worker, manifest.action?.default_popup, manifest.options_page, ...Object.values(manifest.icons || {})].filter(Boolean);
+const missing = refs.filter((f) => !fs.existsSync(path.join(EXT, f)));
+check("manifest 引用的檔案都存在", missing.length === 0, missing.join(", "));
+
+// 2. 不得有網路或動態執行
+const jsFiles = fs.readdirSync(EXT).filter((f) => f.endsWith(".js"));
+const banned = [];
+for (const f of jsFiles) {
+  const text = fs.readFileSync(path.join(EXT, f), "utf8");
+  for (const needle of ["fetch(", "XMLHttpRequest", "eval(", "new Function"]) {
+    if (text.includes(needle)) banned.push(f + ":" + needle);
+  }
+}
+check("擴充不使用網路與動態執行", banned.length === 0, banned.join(", "));
+
+// 3. 表格正規化
+const headerless = extract(wrap("<table><tr><td>職業</td><td>86等狂戰</td></tr><tr><td>防禦</td><td>-202</td></tr></table>"), "https://e.com/a").markdown;
+check("無表頭表格補上分隔列", /\|\s*職業\s*\|.*\n\|\s*---\s*\|/.test(headerless), headerless.slice(0, 80));
+const layout = extract(wrap("<table><tr><td><h3>版面標題</h3><p>版面內容</p></td></tr></table>"), "https://e.com/a").markdown;
+check("單欄版面表保留標題結構", /### 版面標題|版面標題/.test(layout) && !/\|\s*---\s*\|/.test(layout));
+
+// 4. 雜訊過濾
+const noisy = extract(wrap(
+  '<p><a href="javascript:;">10</a> <a href="javascript:location.href=x">上一篇</a></p>' +
+  '<p>板務人員：<a href="https://home.gamer.com.tw/u"><img src="https://avatar2.bahamut.com.tw/avataruserpic/u_s.png"></a></p>' +
+  '<ul><li>IP 位置</li><li>發文時間</li></ul>' +
+  '<p><a href="https://other.example/x">外部連結</a> <img src="https://truth.bahamut.com.tw/ok.PNG" alt="內容圖"></p>'
+), "https://e.com/a", { links: "none", images: "keep" }).markdown;
+check("假連結與樣板行被清掉", !/javascript:|上一篇|板務人員|IP 位置|發文時間|^10$/m.test(noisy), noisy.match(/javascript:|上一篇|板務人員|IP 位置|發文時間|^10$/m)?.[0]);
+check("頭像圖被清掉", !/avataruserpic/.test(noisy));
+check("正文圖片保留", /!\[內容圖\]\(https:\/\/truth\.bahamut\.com\.tw\/ok\.PNG\)/.test(noisy));
+check("外部連結預設只留文字", /外部連結/.test(noisy) && !/\]\(https:\/\/other\.example/.test(noisy));
+
+// 5. 圖片政策
+const imgHtml = wrap(
+  '<p><a href="https://e.com/" title="回首頁"><img src="https://e.com/logo.png" alt="">首頁</a></p>' +
+  '<p><img src="https://e.com/icons/boots.png" alt="">鋼鐵長靴</p>'
+);
+const imgText = extract(imgHtml, "https://e.com/a").markdown;
+check("圖片預設只留文字", !/!\[/.test(imgText) && /鋼鐵長靴/.test(imgText) && /首頁/.test(imgText), imgText.slice(-80));
+const imgUrl = extract(imgHtml, "https://e.com/a", { links: "none", images: "url" }).markdown;
+check("圖片只留網址", !/!\[/.test(imgUrl) && /https:\/\/e\.com\/icons\/boots\.png/.test(imgUrl), imgUrl.slice(-80));
+const imgKeep = extract(imgHtml, "https://e.com/a", { links: "none", images: "keep" }).markdown;
+check("圖片保留時收斂掉外層連結", /!\[\]\(https:\/\/e\.com\/logo\.png\)首頁/.test(imgKeep) && !/回首頁/.test(imgKeep), imgKeep.slice(-80));
+
+// 6. BAN 規則
+const banPage = wrap('<p><img src="https://e.com/a.png" alt=""></p><p>廣告：買東西</p><p>正常段落</p>');
+const banOut = extract(banPage, "https://e.com/a", { links: "none", images: "keep", ban: ["![]", "/^廣告/"] }).markdown;
+check("BAN 字串與正則都生效", !/!\[/.test(banOut) && !/廣告/.test(banOut) && /正常段落/.test(banOut), banOut.slice(-60));
+const siteBanned = extract(banPage, "https://e.com/a", { links: "none", images: "keep", rules: { ban: ["正常"] } }).markdown;
+check("逐站 ban 生效且不影響全域", !/正常段落/.test(siteBanned) && /廣告/.test(siteBanned), siteBanned.slice(-60));
+
+// 7. 連結政策三態
+const linkHtml = wrap('<p><a href="https://e.com/inner">站內</a> <a href="https://other.example/out">站外</a></p>');
+const pNone = extract(linkHtml, "https://e.com/a", { links: "none" }).markdown;
+const pSame = extract(linkHtml, "https://e.com/a", { links: "same-site" }).markdown;
+const pAll = extract(linkHtml, "https://e.com/a", { links: "all" }).markdown;
+check("帶 title 的連結也吃政策", !/\]\(https/.test(extract(wrap('<p><a href="https://other.example/x" title="外部">外連</a></p>'), "https://e.com/a").markdown));
+check("links=none 全部拆掉", !/\]\(https/.test(pNone));
+check("links=same-site 只留同站", /\]\(https:\/\/e\.com\/inner\)/.test(pSame) && !/other\.example/.test(pSame));
+check("links=all 全保留", /other\.example\/out/.test(pAll));
+
+// 8. metadata
+const withMeta = extract(wrap("<article><h1>內文</h1><p>" + "正文。".repeat(80) + "</p></article>",
+  '<link rel="canonical" href="https://e.com/canonical">' +
+  '<meta property="og:site_name" content="範例站">' +
+  '<script type="application/ld+json">{"@type":"Article","headline":"LD 標題","datePublished":"2026-12-01T08:00:00+08:00","author":{"name":"王小明"}}</script>'), "https://e.com/a");
+check("JSON-LD 作者與日期", withMeta.meta.byline === "王小明" && withMeta.meta.publishedTime.startsWith("2026-12-01"));
+check("canonical 被抓到", withMeta.meta.canonical === "https://e.com/canonical");
+
+// 9. 逐站規則
+const rulePage = wrap('<div class="junk">廣告區塊</div><div class="body"><p>真正內容</p></div>');
+const inc = extract(rulePage, "https://e.com/a", { links: "none", rules: { include: ".body" } });
+check("include 規則生效", inc.meta.mode === "rules" && /真正內容/.test(inc.markdown) && !/廣告區塊/.test(inc.markdown), inc.meta.mode);
+const exc = extract(rulePage, "https://e.com/a", { links: "none", rules: { exclude: [".junk"] } });
+check("exclude 規則生效", !/廣告區塊/.test(exc.markdown) && /真正內容/.test(exc.markdown));
+
+// 10. 展開：動作與等待
+{
+  const w = load(wrap('<button id="b">顯示全部</button>'), "https://e.com/a");
+  w.eval('document.getElementById("b").addEventListener("click", () => { const d = document.createElement("div"); d.className = "done"; d.textContent = "展開完成"; document.querySelector("main").appendChild(d); })');
+  const info = await w.ClipperExpand.run({ maxMs: 3000, actions: [{ click: "#b" }, { wait: 100 }] });
+  check("actions 點擊後內容出現", /展開完成/.test(w.document.body.textContent) && info.ms < 2000, "ms=" + info.ms);
+  check("完成後提示層移除", w.document.querySelectorAll('div[style*="2147483647"]').length === 0);
+}
+{
+  const w = load(wrap(""), "https://e.com/a");
+  const miss = await w.ClipperExpand.run({ maxMs: 700, waitFor: ".never" });
+  check("waitFor 逾時會收手", miss.waited === false && miss.ms < 1200, "ms=" + miss.ms);
+}
+{
+  const folds = Array.from({ length: 12 }, (_, i) =>
+    '<section class="gsec folded"><h3><span>分區' + i + '</span><small>' + i + ' 筆</small>' +
+    '<button type="button" class="gfold" aria-expanded="false" aria-label="收合或展開 分區' + i + '">+</button></h3></section>'
+  ).join("");
+  const w = load(wrap(folds + '<div class="qty"><button type="button">+</button><button type="button" aria-label="增加數量">+</button></div>'), "https://e.com/a");
+  w.eval('window.__qty = 0; document.querySelectorAll(".qty button").forEach((b) => b.addEventListener("click", () => { window.__qty += 1; }));' +
+    'document.querySelectorAll("button.gfold").forEach((b) => b.addEventListener("click", () => { b.setAttribute("aria-expanded", "true"); const row = document.createElement("div"); row.textContent = "分區內容"; b.closest("section").appendChild(row); }));');
+  await w.ClipperExpand.run({ maxMs: 4000 });
+  const openedFolds = w.document.querySelectorAll('button.gfold[aria-expanded="true"]').length;
+  check("只有符號的收合鈕也會點開", openedFolds === 12, "opened=" + openedFolds);
+  check("點開的區塊真的有內容", /分區內容/.test(w.document.body.textContent));
+  check("數量加減鈕不會被誤點", w.__qty === 0, "qty=" + w.__qty);
+}
+
+// 11. 決定性
+const a1 = extract(wrap("<h2>標題</h2><p>內容</p>"), "https://e.com/a").markdown;
+const a2 = extract(wrap("<h2>標題</h2><p>內容</p>"), "https://e.com/a").markdown;
+check("同一份輸入輸出穩定", a1 === a2);
+
+console.log("");
+console.log(failed === 0 ? "ALL PASS" : failed + " FAILED");
+process.exit(failed === 0 ? 0 : 1);

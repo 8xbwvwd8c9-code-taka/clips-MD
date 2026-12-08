@@ -1,0 +1,21 @@
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+import path from "node:path";
+import { EXT } from "./env.mjs";
+const files = ["expand.js", "vendor/readability.js", "vendor/turndown.js", "extractor.js"];
+const dom = new JSDOM(`<!doctype html><html><body><main><p>${"固定內容。".repeat(40)}</p><button id="show">顯示全部</button></main></body></html>`, { url: "https://example.com/a", runScripts: "outside-only", pretendToBeVisual: true });
+for (const f of files) dom.window.eval(fs.readFileSync(path.join(EXT, f), "utf8"));
+const w = dom.window;
+w.document.getElementById("show").addEventListener("click", () => {
+  const d = w.document.createElement("div");
+  d.className = "hidden-part";
+  d.innerHTML = "<h3>展開後的內容</h3><table><tr><td>道具</td><td>數量</td></tr><tr><td>粉末</td><td>120</td></tr></table>";
+  w.document.querySelector("main").appendChild(d);
+});
+const before = w.Clipper.extract(w.document, "https://example.com/a", { links: "none" }).markdown;
+console.log("點擊前含展開內容:", /展開後的內容/.test(before));
+const info = await w.ClipperExpand.run({ maxMs: 3000, actions: [{ click: "#show" }, { wait: 150 }] });
+console.log("opened:", info.opened, "waited:", info.waited, "ms:", info.ms);
+const after = w.Clipper.extract(w.document, "https://example.com/a", { links: "none" }).markdown;
+console.log("點擊後含展開內容:", /展開後的內容/.test(after));
+console.log("表格:", (after.split("\n").filter(l => l.startsWith("|")).join(" / ")));

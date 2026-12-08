@@ -1,0 +1,47 @@
+"use strict";
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.target !== "offscreen") return;
+
+  if (msg.type === "MAKE_URL") {
+    try {
+      const blob = new Blob([msg.text], { type: "text/markdown;charset=utf-8" });
+      sendResponse({ ok: true, url: URL.createObjectURL(blob) });
+    } catch (e) {
+      sendResponse({ ok: false, error: (e && e.message) || String(e) });
+    }
+    return true;
+  }
+
+  if (msg.type === "REVOKE") {
+    try { URL.revokeObjectURL(msg.url); } catch (e) { /* 已釋放 */ }
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg.type === "WRITE") {
+    (async () => {
+      try {
+        const dir = await idbGet("outDir");
+        if (!dir) { sendResponse({ ok: false, error: "no-folder" }); return; }
+        const perm = await dir.queryPermission({ mode: "readwrite" });
+        if (perm !== "granted") { sendResponse({ ok: false, error: "no-permission" }); return; }
+
+        const parts = String(msg.path || "").split("/").filter(Boolean);
+        const filename = parts.pop();
+        if (!filename) { sendResponse({ ok: false, error: "bad-path" }); return; }
+
+        let target = dir;
+        for (const part of parts) target = await target.getDirectoryHandle(part, { create: true });
+        const handle = await target.getFileHandle(filename, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(msg.text);
+        await writable.close();
+        sendResponse({ ok: true, name: filename });
+      } catch (e) {
+        sendResponse({ ok: false, error: (e && e.message) || String(e) });
+      }
+    })();
+    return true;
+  }
+});
