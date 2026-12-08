@@ -21,7 +21,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 ## 不可違反的契約
 
 1. **零網路**：`extension/*.js` 不得出現 `fetch(` 或 `XMLHttpRequest`
-2. **權限固定**：只有 `activeTab, scripting, downloads, storage, offscreen`；不得有 `host_permissions`、`content_scripts`
+2. **權限固定**：只有 `activeTab, scripting, downloads, storage, offscreen, debugger`；不得有 `host_permissions`、`content_scripts`。`debugger` 只給「用除錯器讀圖」那個開關用，attach 後必須在 `finally` detach
 3. **只在手勢當下注入**：使用者按快捷鍵或按鈕才 `scripting.executeScript`，不得常駐
 4. **輸出格式**：檔案一定以 `---` front matter 開頭，含 `clipper:` 且等於 manifest 版本
 5. **寫檔順序**：使用者選的資料夾優先；失敗才跳「另存新檔」，不得靜默丟進下載資料夾
@@ -67,4 +67,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 
 ## 版本
 
-0.18.0，封裝 `dist/clipper-0.18.0.zip`。
+0.19.0，封裝 `dist/clipper-0.19.0.zip`。

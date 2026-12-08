@@ -410,6 +410,22 @@
     return out;
   }
 
+  // 給 debugger 模式用：只回網址與命名，不碰 canvas，載入過的圖交給 CDP 讀原始位元組。
+  function imageRefs() {
+    const used = new Set();
+    const seen = new Set();
+    const out = [];
+    for (const img of document.querySelectorAll("img")) {
+      if (out.length >= IMG_MAX) break;
+      const src = img.currentSrc || img.src;
+      if (!src || seen.has(src) || JUNK_IMAGE.test(src)) continue;
+      if (img.closest("header, nav, footer, .sidebar, .menu, .breadcrumb")) continue;
+      seen.add(src);
+      out.push({ url: src, name: imageName(imageLabel(img) || src, used) });
+    }
+    return out;
+  }
+
   function readMeta(doc) {
     const pick = (sel, attr) => {
       const el = doc.querySelector(sel);
@@ -549,5 +565,5 @@
     };
   }
 
-  global.Clipper = { extract: extract, collectImages: collectImages, imageName: imageName, imageLabel: imageLabel };
+  global.Clipper = { extract: extract, collectImages: collectImages, imageRefs: imageRefs, imageName: imageName, imageLabel: imageLabel };
 })(typeof window !== "undefined" ? window : globalThis);

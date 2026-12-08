@@ -3,7 +3,7 @@ const btn = document.getElementById("clip");
 const deepEl = document.getElementById("deep");
 const linksEl = document.getElementById("links");
 const imagesEl = document.getElementById("images");
-const budgetEl = document.getElementById("budget");
+const useDebuggerEl = document.getElementById("useDebugger");
 const saveImagesEl = document.getElementById("saveImages");
 const overwriteEl = document.getElementById("overwrite");
 const folderEl = document.getElementById("folder");
@@ -15,9 +15,9 @@ chrome.runtime.sendMessage({ type: "GET_SETTINGS" }, (res) => {
   deepEl.checked = res.settings.deep !== false;
   linksEl.value = res.settings.links || "none";
   imagesEl.value = res.settings.images || "text";
-  budgetEl.value = String(res.settings.budget || 20000);
   saveImagesEl.checked = !!res.settings.saveImages;
   overwriteEl.checked = res.settings.overwrite !== false;
+  useDebuggerEl.checked = !!res.settings.useDebugger;
 });
 
 idbGet("outDir").then((dir) => {
@@ -36,8 +36,8 @@ imagesEl.addEventListener("change", () => {
   chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { images: imagesEl.value } });
 });
 
-budgetEl.addEventListener("change", () => {
-  chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { budget: Number(budgetEl.value) || 20000 } });
+useDebuggerEl.addEventListener("change", () => {
+  chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: { useDebugger: useDebuggerEl.checked } });
 });
 
 saveImagesEl.addEventListener("change", () => {

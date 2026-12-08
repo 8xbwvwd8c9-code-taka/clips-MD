@@ -31,7 +31,7 @@ const wrap = (body, head) => `<!doctype html><html lang="zh-TW"><head><title>T</
 // 1. manifest 契約
 const manifest = JSON.parse(fs.readFileSync(path.join(EXT, "manifest.json"), "utf8"));
 const perms = (manifest.permissions || []).slice().sort().join(",");
-check("manifest 權限僅四項加 offscreen", perms === "activeTab,downloads,offscreen,scripting,storage", perms);
+check("manifest 權限固定（含 debugger 取快取）", perms === "activeTab,debugger,downloads,offscreen,scripting,storage", perms);
 check("manifest 沒有 host_permissions", !manifest.host_permissions, JSON.stringify(manifest.host_permissions));
 check("manifest 沒有常駐 content_scripts", !manifest.content_scripts);
 check("background 是 service worker", manifest.background?.service_worker === "background.js");
@@ -122,7 +122,7 @@ check("exclude 規則生效", !/廣告區塊/.test(exc.markdown) && /真正內�
 
 // 10. 展開：動作與等待
 {
-  const w = load(wrap('<button id="b">顯示全部</button>'), "https://e.com/a");
+  const w = load(wrap('<button id="b">產生內容</button>'), "https://e.com/a");
   w.eval('document.getElementById("b").addEventListener("click", () => { const d = document.createElement("div"); d.className = "done"; d.textContent = "展開完成"; document.querySelector("main").appendChild(d); })');
   const info = await w.ClipperExpand.run({ maxMs: 3000, actions: [{ click: "#b" }, { wait: 100 }] });
   check("actions 點擊後內容出現", /展開完成/.test(w.document.body.textContent) && info.ms < 2000, "ms=" + info.ms);

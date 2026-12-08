@@ -229,40 +229,42 @@
   }
 
   async function run(opts) {
-    const maxMs = (opts && opts.maxMs) || 20000;
+    // 不用設秒數：能開就開、能載就載，停下來是因為「這一輪什麼都沒長」。
+    // hardCap 只是防止站方無限生成的保險絲（預設 180 秒），不是使用者的旋鈕。
+    const hardCap = (opts && opts.maxMs) || 180000;
     const ui = makeOverlay();
     const startY = window.scrollY;
-    const deadline = Date.now() + maxMs;
     const t0 = Date.now();
+    const deadline = t0 + hardCap;
     let steps = 0;
     let opened = 0;
     let loaded = 0;
     let grew = 0;
-
     let waited = false;
 
     try {
-      const waitDeadline = Math.min(deadline, t0 + Math.round(maxMs * 0.6));
-      waited = await waitForElement(opts && opts.waitFor, Math.min(deadline, t0 + Math.round(maxMs * 0.3)), ui);
+      waited = await waitForElement(opts && opts.waitFor, Math.min(deadline, t0 + 10000), ui);
       const startNodes = nodeCount();
       if (opts && opts.actions) {
         ui.set("執行前置動作…");
-        await runActions(opts.actions, waitDeadline, ui);
+        await runActions(opts.actions, deadline, ui);
       }
       const grewByActions = nodeCount() - startNodes;
-      // 預算分配：分區展開最多 45%，等內容到 60%，其餘全留給「顯示更多」——
-      // 分區展開很貴（每點一次站方就整段重繪），先把它關在時間盒裡才輪得到載入。
-      const foldDeadline = Math.min(deadline, t0 + Math.round(maxMs * 0.45));
-      const settleDeadline = Math.min(deadline, t0 + Math.round(maxMs * 0.6));
-      opened = await openAllFolds(foldDeadline);
-      if (opened) {
-        ui.set("展開 " + opened + " 個區塊，等內容…");
-        grew = await waitForGrowth(settleDeadline, ui, opened);
+
+      for (let round = 0; round < 4 && Date.now() < deadline; round += 1) {
+        const before = nodeCount();
+        opened += await openAllFolds(deadline);
+        if (opened) {
+          ui.set("展開 " + opened + " 個區塊，等內容…");
+          grew += await waitForGrowth(Math.min(deadline, Date.now() + 15000), ui, opened);
+        }
+        loaded += await clickLoadMore(deadline, ui);
+        if (loaded) grew += await waitForGrowth(Math.min(deadline, Date.now() + 15000), ui, 1);
+        if (nodeCount() <= before) break; // 這一輪沒有任何新增：沒有東西可做了
       }
-      loaded = await clickLoadMore(deadline, ui);
-      if (loaded) grew += await waitForGrowth(deadline, ui, 1);
+
       if (!grewByActions && (!opened || grew < 5000)) {
-        steps += await scrollPass(deadline, 0, ui, "收集整頁中…");
+        steps += await scrollPass(Math.min(deadline, Date.now() + 20000), 0, ui, "收集整頁中…");
       }
     } finally {
       window.scrollTo({ top: startY, left: 0, behavior: "instant" });

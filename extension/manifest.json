@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Clipper — 網頁轉 Markdown",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "把任何網頁存成乾淨的 Markdown，直接在瀏覽器下載。無帳號、無伺服器、無追蹤。",
-  "permissions": ["activeTab", "scripting", "downloads", "storage", "offscreen"],
+  "permissions": ["activeTab", "scripting", "downloads", "storage", "offscreen", "debugger"],
   "background": { "service_worker": "background.js" },
   "options_page": "options.html",
   "action": {

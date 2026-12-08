@@ -1,7 +1,7 @@
 "use strict";
 
 const INJECT = ["expand.js", "vendor/readability.js", "vendor/turndown.js", "extractor.js"];
-const DEFAULTS = { folder: "", deep: true, links: "none", images: "text", ban: [], budget: 20000, saveImages: false, overwrite: true, rules: {} };
+const DEFAULTS = { folder: "", deep: true, links: "none", images: "text", ban: [], saveImages: false, overwrite: true, useDebugger: false, rules: {} };
 const VERSION = chrome.runtime.getManifest().version;
 
 const pendingUrls = new Map();
@@ -114,6 +114,56 @@ chrome.downloads.onChanged.addListener((delta) => {
   if (entry.blob) chrome.runtime.sendMessage({ target: "offscreen", type: "REVOKE", url: entry.url }).catch(() => {});
 });
 
+const IMAGE_EXT = { "image/webp": ".webp", "image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/svg+xml": ".svg", "image/avif": ".avif" };
+
+// 用 CDP 把頁面已經載入的資源原樣讀出來：不重編碼、不對站方發任何請求。
+// 只讀「這個分頁的資源樹」裡有的東西——沒載入過的圖一樣沒有。
+async function readImagesViaDebugger(tabId, refs) {
+  if (!refs || !refs.length) return [];
+  try {
+    await chrome.debugger.attach({ tabId }, "1.3");
+  } catch (e) {
+    return [];
+  }
+
+  const out = [];
+  const used = new Set();
+  try {
+    await chrome.debugger.sendCommand({ tabId }, "Page.enable", {});
+    const tree = await chrome.debugger.sendCommand({ tabId }, "Page.getResourceTree", {});
+    const frames = new Map();
+    const walk = (node) => {
+      if (!node || !node.frame) return;
+      for (const r of node.resources || []) frames.set(r.url, { frameId: node.frame.id, mime: r.mimeType || "" });
+      for (const child of node.childFrames || []) walk(child);
+    };
+    walk(tree.frameTree);
+
+    for (const ref of refs) {
+      const hit = frames.get(ref.url);
+      if (!hit) continue;
+      let res = null;
+      try {
+        res = await chrome.debugger.sendCommand({ tabId }, "Page.getResourceContent", { frameId: hit.frameId, url: ref.url });
+      } catch (e) { continue; }
+      if (!res || typeof res.content !== "string" || !res.content) continue;
+      const data = res.base64Encoded ? res.content : btoa(unescape(encodeURIComponent(res.content)));
+      const ext = IMAGE_EXT[hit.mime] || ".png";
+      const base = String(ref.name || "image").replace(/\.[a-z0-9]+$/i, "");
+      let name = base + ext;
+      let n = 2;
+      while (used.has(name)) { name = base + "-" + n + ext; n += 1; }
+      used.add(name);
+      out.push({ name, data });
+    }
+  } catch (e) {
+    /* 讀不到就當沒有 */
+  } finally {
+    try { await chrome.debugger.detach({ tabId }); } catch (e) { /* 已斷開 */ }
+  }
+  return out;
+}
+
 function rulesFor(host, rules) {
   if (!host || !rules) return null;
   const target = String(host).toLowerCase().replace(/\.+$/, "");
@@ -139,36 +189,42 @@ async function extractFrom(tab, cfg) {
   await chrome.scripting.executeScript({ target: { tabId }, files: INJECT });
   const [res] = await chrome.scripting.executeScript({
     target: { tabId },
-    args: [!!cfg.deep, cfg.links || "none", siteRules, cfg.images || "text", cfg.ban || [], Number(cfg.budget) || 20000, !!cfg.saveImages],
-    func: async (deepCollect, linkPolicy, rules, imagePolicy, ban, budget, wantImages) => {
+    args: [!!cfg.deep, cfg.links || "none", siteRules, cfg.images || "text", cfg.ban || [], !!cfg.saveImages, !!cfg.useDebugger],
+    func: async (deepCollect, linkPolicy, rules, imagePolicy, ban, wantImages, debugImages) => {
       let collected = null;
       if (deepCollect && window.ClipperExpand) {
         try {
-          const info = await window.ClipperExpand.run({ maxMs: budget, waitFor: rules && rules.waitFor, actions: rules && rules.actions });
+          const info = await window.ClipperExpand.run({ waitFor: rules && rules.waitFor, actions: rules && rules.actions });
           collected = Math.round(info.ms / 100) / 10 + "s/" + info.steps + "步"
             + (info.opened ? "/" + info.opened + "展開" : "")
             + (info.loaded ? "/" + info.loaded + "載入" : "");
         } catch (e) { collected = "failed"; }
       }
       const data = window.Clipper ? window.Clipper.extract(document, location.href, { links: linkPolicy, images: imagePolicy, ban: ban, rules: rules }) : null;
+
       let images = [];
-      if (wantImages && window.Clipper && window.Clipper.collectImages) {
-        // lazy 圖要進過視窗才有像素，先像人一樣走一遍（瀏覽器自己發的請求，不是我們另外抓）
+      let refs = [];
+      if (wantImages) {
+        // lazy 圖要進過視窗才有東西可讀，先像人一樣走一遍（請求是瀏覽器自己發的）
         try {
-          if (window.ClipperExpand && window.ClipperExpand.scrollThrough) {
-            await window.ClipperExpand.scrollThrough(Math.min(8000, Math.round(budget * 0.25)));
-          }
-          await new Promise((r) => setTimeout(r, 350));
-        } catch (e) { /* 走不動就照現有的圖收 */ }
-        try { images = window.Clipper.collectImages(); } catch (e) { images = []; }
+          if (window.ClipperExpand && window.ClipperExpand.scrollThrough) await window.ClipperExpand.scrollThrough(20000);
+          await new Promise((r) => setTimeout(r, 400));
+        } catch (e) { /* 走不動就照現有的收 */ }
+        try {
+          if (debugImages && window.Clipper && window.Clipper.imageRefs) refs = window.Clipper.imageRefs();
+          else if (window.Clipper && window.Clipper.collectImages) images = window.Clipper.collectImages();
+        } catch (e) { images = []; refs = []; }
       }
-      return { data, collected, images };
+      return { data, collected, images, refs };
     },
   });
 
   const out = res && res.result;
   if (!out || !out.data || !out.data.markdown) throw new Error("這頁抽不出內容");
   if (out.data.markdown.length < 40) throw new Error("這頁正文太短，可能不是文章頁");
+  if (out.refs && out.refs.length && cfg.useDebugger) {
+    out.images = await readImagesViaDebugger(tabId, out.refs);
+  }
   return out;
 }
 
