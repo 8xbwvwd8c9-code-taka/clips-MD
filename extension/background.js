@@ -251,7 +251,8 @@ async function existingImages(names, dir) {
 
 // 先把「資料夾裡已經有的圖」排除，只處理缺的——重剪同一頁時不再重讀、重存一遍。
 async function collectImageFiles(tabId, refs, cfg, dir) {
-  const have = await existingImages(refs.map((r) => r.name), dir);
+  // 除錯器模式拿的是原始位元組（例如 APNG 會保留動畫），值得覆蓋掉先前存過的靜態版本
+  const have = cfg.useDebugger ? new Set() : await existingImages(refs.map((r) => r.name), dir);
   const missing = refs.filter((r) => !have.has(r.name));
   const skipped = refs.length - missing.length;
   if (!missing.length) return { files: [], skipped: skipped };

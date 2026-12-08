@@ -72,4 +72,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 
 ## 版本
 
-0.24.0，封裝 `dist/clipper-0.24.0.zip`。
+0.25.0，封裝 `dist/clipper-0.25.0.zip`。

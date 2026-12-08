@@ -138,7 +138,7 @@ front matter 的 `images` 記錄這次用了哪一種，事後看得出 note 是
 
 同一個資料夾重剪時，**已經存在的圖直接跳過**（先問資料夾有哪些檔名，缺的才讀／才畫），彈窗會顯示「圖 N 張 · 略過 M 張」，front matter 記 `images_saved` 與 `images_skipped`。
 
-勾「用除錯器讀快取」則改走 CDP：`Page.getResourceTree` 找出這個分頁載入過的圖，`Page.getResourceContent` 直接拿原始位元組（webp 存 webp，不重編碼、不受跨網域限制）。一樣只拿已載入的；代價是 attach 期間 Chrome 會顯示「Clipper 已開始偵錯此瀏覽器」的橫幅，存完立刻 detach。沒載入過的圖，兩條路都拿不到。
+勾「用除錯器讀快取」則改走 CDP（而且會**覆蓋舊圖**，把先前用畫布存的靜態版本換成原始檔）：`Page.getResourceTree` 找出這個分頁載入過的圖，`Page.getResourceContent` 直接拿原始位元組（webp 存 webp，不重編碼、不受跨網域限制）。一樣只拿已載入的；代價是 attach 期間 Chrome 會顯示「Clipper 已開始偵錯此瀏覽器」的橫幅，存完立刻 detach。沒載入過的圖，兩條路都拿不到。
 
 ### 文字合併
 
@@ -201,7 +201,7 @@ clipper/
 │  ├─ popup.html/js          存檔按鈕、資料夾狀態、深度收集開關
 │  ├─ icons/
 │  └─ vendor/                readability 0.6.0、turndown 7.2.5
-├─ dist/clipper-0.24.0.zip   商店上傳用封裝
+├─ dist/clipper-0.25.0.zip   商店上傳用封裝
 ├─ _test/                    jsdom 離線驗證
 └─ LICENSE
 ```
@@ -224,7 +224,7 @@ byline: ""
 published: ""
 lang: "zh-Hant"
 chars: 491891
-clipper: "0.24.0"
+clipper: "0.25.0"
 mode: "whole-page"
 images: "text"
 stats: "nodes=184203 body=452118"
