@@ -161,6 +161,16 @@
       filter: "figcaption",
       replacement: (content) => (content.trim() ? "\n\n*" + content.trim() + "*\n\n" : ""),
     });
+    // 很多站的清單是「一列一個 <a class="row">」，a 是行內元素，Turndown 會把整區壓成一行。
+    td.addRule("listRow", {
+      filter: (node) => {
+        if (node.nodeName !== "A" && node.nodeName !== "DIV") return false;
+        const cls = typeof node.className === "string" ? node.className : "";
+        const parent = node.parentElement;
+        return !!parent && parent.children.length > 3 && /(^|[\s_-])(row|lrow|listrow|item)([\s_-]|$)/i.test(cls);
+      },
+      replacement: (content) => (content.trim() ? "\n" + content.trim() + "\n" : ""),
+    });
     return td;
   }
 

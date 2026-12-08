@@ -68,6 +68,14 @@ check("頭像圖被清掉", !/avataruserpic/.test(noisy));
 check("正文圖片保留", /!\[內容圖\]\(https:\/\/truth\.bahamut\.com\.tw\/ok\.PNG\)/.test(noisy));
 check("外部連結預設只留文字", /外部連結/.test(noisy) && !/\]\(https:\/\/other\.example/.test(noisy));
 
+// 4b. 行內清單列
+const rowHtml = wrap('<div class="list">' + Array.from({ length: 6 }, (_, i) =>
+  '<a class="row" href="https://e.com/r/' + i + '"><span class="id">' + i + '</span>地名' + i + '<span class="muted">Lv 1</span></a>'
+).join("") + '</div>');
+const rowMd = extract(rowHtml, "https://e.com/a", { links: "none", rules: { include: ".list" } }).markdown;
+const rowLines = rowMd.split("\n").filter((line) => /地名\d/.test(line));
+check("行內清單列一列一行", rowLines.length === 6, "lines=" + rowLines.length + " / " + JSON.stringify(rowLines.slice(0, 2)));
+
 // 5. 圖片政策
 const imgHtml = wrap(
   '<p><a href="https://e.com/" title="回首頁"><img src="https://e.com/logo.png" alt="">首頁</a></p>' +

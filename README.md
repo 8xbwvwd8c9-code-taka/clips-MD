@@ -52,6 +52,7 @@
 | 連結依設定處理（預設只留文字） | `[力卡溫](https://lmwiki.net/card/261)` → `力卡溫` |
 | 圖片依設定處理（預設只留文字） | `![](https://lmwiki.net/icons/iron_boots.png)鋼鐵長靴` → `鋼鐵長靴` |
 | BAN 規則命中的行整行丟棄 | `![]`、`/^廣告/` |
+| 一列一個 `<a class="row">` 的清單不壓成一行 | `0地名Lv 1`、`1地名Lv 2` → 一列一行 |
 
 樣板詞清單在 `extractor.js` 的 `JUNK_EXACT` / `JUNK_WORDS` / `JUNK_IMAGE`，只做整行比對，不動句子中間的字。
 
@@ -145,7 +146,7 @@ clipper/
 │  ├─ popup.html/js          存檔按鈕、資料夾狀態、深度收集開關
 │  ├─ icons/
 │  └─ vendor/                readability 0.6.0、turndown 7.2.5
-├─ dist/clipper-0.16.2.zip   商店上傳用封裝
+├─ dist/clipper-0.16.3.zip   商店上傳用封裝
 ├─ _test/                    jsdom 離線驗證
 └─ LICENSE
 ```
@@ -168,7 +169,7 @@ byline: ""
 published: ""
 lang: "zh-Hant"
 chars: 491891
-clipper: "0.16.2"
+clipper: "0.16.3"
 mode: "whole-page"
 images: "text"
 stats: "nodes=184203 body=452118"

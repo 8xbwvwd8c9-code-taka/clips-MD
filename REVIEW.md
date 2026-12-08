@@ -16,7 +16,7 @@ check.ps1    一鍵檢查
 powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 ```
 
-12 項，結尾印 `ALL PASS` 或 `FAILED: n`。它驗：語法、manifest 契約、無網路與動態執行、33 條行為斷言、封裝內容、README 版本同步。
+12 項，結尾印 `ALL PASS` 或 `FAILED: n`。它驗：語法、manifest 契約、無網路與動態執行、34 條行為斷言、封裝內容、README 版本同步。
 
 ## 不可違反的契約
 
@@ -34,6 +34,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 - `renderTable()` 的近似：`colspan` 以重複或空欄處理，`rowspan` 不處理
 - `actions` 會真的點擊使用者指定的元素，可能觸發頁面副作用（送出表單、下單）
 - 符號收合鈕（`＋`、`▸`）靠 `aria-expanded`、`aria-label`／`title` 或標題列判斷；只畫圖示、不帶任何屬性的站會漏點
+- `listRow` 規則看的是 class（row／lrow／item）加「兄弟超過 3 個」，可能把導覽列也拆成一行一項；內容不會掉，只是多換行
 - 51 萬字的頁面轉換約 1.8 秒，期間阻塞主執行緒
 - `expand.js` 點完收合鈕就重掃，靠 `aria-expanded`／`data-open` 判斷已展開、靠 `data-lfold` 這類站方鍵去重；兩者都沒有的站，重繪後可能重複點同一區塊
 
@@ -62,4 +63,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check.ps1
 
 ## 版本
 
-0.16.2，封裝 `dist/clipper-0.16.2.zip`。
+0.16.3，封裝 `dist/clipper-0.16.3.zip`。
